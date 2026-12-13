@@ -1,0 +1,88 @@
+# Compilation de VeilleCourrier sur une machine Windows de GitHub :
+# tests, exécutable (runtime C intégré), programme d'installation Inno Setup,
+# puis dépôt des fichiers dans la Release correspondante.
+name: Compilation Windows
+
+on:
+  # Nouvelle étiquette vX.Y.Z : compilation et ajout des fichiers à sa Release.
+  push:
+    tags: ['v*']
+  # Lancement à la main (onglet Actions > Compilation Windows > Run workflow).
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Étiquette de la Release à compléter (vide = simple compilation)"
+        required: false
+        default: "v1.1.1"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Récupération des sources
+        uses: actions/checkout@v4
+
+      - name: Rust stable
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Compilation de l'exécutable
+        run: cargo build --release
+
+      - name: Contrôle - aucune dépendance au Redistribuable VC++
+        shell: pwsh
+        run: |
+          $octets = [System.IO.File]::ReadAllBytes("target\release\VeilleCourrier.exe")
+          $texte = [System.Text.Encoding]::ASCII.GetString($octets)
+          if ($texte -match "VCRUNTIME140") { throw "L'exécutable dépend encore de VCRUNTIME140.dll" }
+          Write-Host "OK : runtime C intégré"
+
+      - name: Programme d'installation (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc /Q "installateur\VeilleCourrier.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup a échoué ($LASTEXITCODE)" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\VeilleCourrier.exe dist\
+          Copy-Item installateur\sortie\*.exe dist\
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Fichiers compilés (téléchargeables depuis l'exécution)
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeilleCourrier-windows
+          path: dist/*
+
+      - name: Ajout à la Release
+        if: github.event_name == 'push' || github.event.inputs.release != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETTE: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.release }}
+        run: |
+          $fichiers = @(Get-ChildItem dist\*.exe) + @(Get-ChildItem docs\pdf\*.pdf) | ForEach-Object { $_.FullName }
+          gh release upload $env:ETIQUETTE @fichiers --clobber --repo ${{ github.repository }}
+          Write-Host "Fichiers ajoutés à la Release $env:ETIQUETTE"

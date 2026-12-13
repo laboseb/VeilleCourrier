@@ -1,0 +1,3 @@
+# Runtime C intégré à l'exécutable (pas de dépendance à VCRUNTIME140.dll / Redistribuable VC++).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

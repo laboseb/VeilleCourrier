@@ -1,0 +1,25 @@
+# Remplace les documentations PDF (docs/pdf) d'une Release existante, sans recompiler.
+name: Documentation PDF
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Étiquette de la Release dont les PDF sont à remplacer"
+        required: true
+        default: "v1.1.1"
+
+permissions:
+  contents: write
+
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remplacement des PDF
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.inputs.release }}" docs/pdf/*.pdf --clobber --repo "${{ github.repository }}"
+          echo "PDF remplacés dans la Release ${{ github.event.inputs.release }}"

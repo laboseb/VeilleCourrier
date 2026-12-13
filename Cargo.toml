@@ -1,0 +1,50 @@
+[package]
+name = "VeilleCourrier"
+version = "1.1.1"
+description = "VeilleCourrier - alerte discrète de nouveaux courriers"
+authors = ["laboseb"]
+license = "GPL-3.0-only"
+repository = "https://github.com/laboseb/VeilleCourrier"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+base64 = "0.23.1"
+chrono = "0.4.46"
+encoding_rs = "0.8.44"
+futures = "0.3.34"
+getrandom = "0.4.4"
+quick-xml = "0.42.0"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+socket2 = { version = "0.6.7", features = ["all"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-util = "0.7.20"
+toml = "1.2.3"
+url = "2.5.9"
+webpki-roots = "1.0.12"
+zeroize = "1.9.2"
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[target."cfg(windows)".dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts"] }
+rfd = "0.18.0"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_Media_Speech", "Win32_Media_Audio", "Win32_Networking_WinHttp", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_System_Memory", "Win32_System_Power", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemServices"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+debug = false
+
+# Hors Windows : uniquement pour vérifier la fenêtre des réglages pendant le développement.
+[target."cfg(not(windows))".dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts", "x11"] }

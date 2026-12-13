@@ -1,0 +1,46 @@
+VeilleCourrier 1.1.1 - alerte discrète de nouveaux courriers (Windows 10/11)
+==========================================================================
+
+Nouveautés 1.1.1
+  - L'alerte d'un message est retirée dès qu'il est lu (ou supprimé) dans la messagerie habituelle
+  - Un message déjà lu avant sa détection ne déclenche plus d'alerte
+  - Exemples de la documentation neutralisés
+
+Nouveautés 1.1.0
+  - Carte de compte des réglages corrigée (boutons alignés, nom long tronqué, résultat de test lisible)
+  - Thème appliqué en direct à la fenêtre des réglages (bleu nuit et or / ivoire et bleu nuit / comme Windows)
+  - Aperçu de l'alerte avec les réglages affichés, même non enregistrés
+  - Trois styles d'alerte : coin d'écran, fenêtre flottante déplaçable, volet latéral à liseré
+  - Zoom du contenu de l'alerte de 80 à 250 %
+
+Contenu
+  src\            sources Rust (win_stub.rs : substituts pour vérifier les réglages hors Windows)
+  docs\           aide intégrée (aide_fr.md / aide_en.md) et PDF FR/UK (docs\pdf)
+  assets\         icône, manifeste, ressources Windows
+  installateur\   script Inno Setup (VeilleCourrier.iss) et images de l'assistant
+  binaire\        VeilleCourrier.exe déjà compilé (chaîne GNU) pour un premier essai
+  docs\illustrations\  vues de l'IHM (FR/EN) utilisées dans les PDF
+  outils_doc\     scripts Python ayant produit icône, images de l'assistant, vues et PDF
+  *.cmd           compilation de l'exe et du setup en double-clic
+
+Compiler en double-cliquant
+  1_Compiler_EXE.cmd    -> dist\VeilleCourrier.exe
+  2_Creer_Setup.cmd     -> dist\VeilleCourrier-1.1.1-setup.exe
+  3_Tout_Compiler.cmd   -> les deux a la suite
+
+Compiler a la main (invite de commandes)
+  cd /d C:\Dev\VeilleCourrier
+  cargo build --release
+  -> target\release\VeilleCourrier.exe   (5 à 15 min la première fois)
+  cargo test                             (facultatif : tests automatiques)
+
+Programme d'installation
+  Ouvrir installateur\VeilleCourrier.iss dans Inno Setup, puis Build > Compile (Ctrl+F9).
+  -> installateur\sortie\VeilleCourrier-1.1.1-setup.exe  (installation sans droit administrateur)
+
+Lancement
+  VeilleCourrier.exe                     résident (icône près de l'horloge)
+  VeilleCourrier.exe --reglages          réglages
+  VeilleCourrier.exe --reglages --aide   aide en ligne
+
+Détails : docs\pdf\VeilleCourrier_Documentation_FR.pdf (chapitre « Partie technique »).
