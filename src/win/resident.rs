@@ -14,7 +14,9 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
 
-use super::alerte::{self, Contenu, WM_APP_ALERTE_CLIC, WM_APP_ALERTE_DEPLACEE, WM_APP_ALERTE_FERMEE};
+use super::alerte::{
+    self, Contenu, WM_APP_ALERTE_CLIC, WM_APP_ALERTE_DEPLACEE, WM_APP_ALERTE_FERMEE,
+};
 use super::icone::{self, Pastille};
 use super::systeme::{self, *};
 use super::voix;
@@ -83,7 +85,14 @@ fn palette(cfg: &Config) -> charte::Palette {
 }
 
 /// Contenu d'alerte selon une configuration (réelle ou d'aperçu).
-fn contenu_pour(cfg: &Config, lignes: Vec<Ligne>, historique: bool, epingler: bool, ouvrir: bool, marques: Vec<[u8; 3]>) -> Contenu {
+fn contenu_pour(
+    cfg: &Config,
+    lignes: Vec<Ligne>,
+    historique: bool,
+    epingler: bool,
+    ouvrir: bool,
+    marques: Vec<[u8; 3]>,
+) -> Contenu {
     let a = &cfg.affichage;
     Contenu {
         lignes,
@@ -108,7 +117,14 @@ fn contenu_pour(cfg: &Config, lignes: Vec<Ligne>, historique: bool, epingler: bo
 
 /// Montre le liseré (style latéral) ou cache tout (autres styles), après démarrage ou rechargement.
 fn installer_style_alerte() {
-    let c = avec(|r| if r.lateral() { Some(r.contenu_lateral(false, false)) } else { None }).flatten();
+    let c = avec(|r| {
+        if r.lateral() {
+            Some(r.contenu_lateral(false, false))
+        } else {
+            None
+        }
+    })
+    .flatten();
     match c {
         Some(c) => alerte::afficher(c),
         None => alerte::cacher_tout(),
@@ -134,7 +150,12 @@ impl Resident {
             }
             // SAFETY : message privé posté à la fenêtre du résident (qui vit jusqu'à la fin du processus).
             unsafe {
-                let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_EVENEMENT, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(HWND(h as *mut _)),
+                    WM_APP_EVENEMENT,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
         })
     }
@@ -179,7 +200,12 @@ impl Resident {
         let a = &self.cfg.affichage;
         let marques: Vec<[u8; 3]> = self.tableau.lignes.iter().map(|l| l.couleur).collect();
         let (lignes, historique) = if self.tableau.est_vide() || forcer_historique {
-            (self.historique.vers_tableau(&self.cfg.comptes, a.mode_expediteur, a.max_lignes as usize).lignes, true)
+            (
+                self.historique
+                    .vers_tableau(&self.cfg.comptes, a.mode_expediteur, a.max_lignes as usize)
+                    .lignes,
+                true,
+            )
         } else {
             (self.tableau.lignes.clone(), false)
         };
@@ -195,7 +221,11 @@ impl Resident {
         }
         let total = expediteurs.len();
         let retenus = expediteur::filtrer(expediteurs, &c.ignores, &c.vip, c.vip_seulement);
-        crate::journal::info(&format!("{} : {total} nouveau(x) message(s), {} signalé(s)", c.nom, retenus.len()));
+        crate::journal::info(&format!(
+            "{} : {total} nouveau(x) message(s), {} signalé(s)",
+            c.nom,
+            retenus.len()
+        ));
         if retenus.is_empty() {
             return None;
         }
@@ -208,12 +238,19 @@ impl Resident {
         if self.silencieux() {
             // Volet latéral : la marque discrète du liseré est mise à jour, sans son ni ouverture.
             if self.lateral() {
-                self.tableau.ajouter_courrier(&c, &retenus, a.mode_expediteur, &h, a.max_lignes as usize);
+                self.tableau.ajouter_courrier(
+                    &c,
+                    &retenus,
+                    a.mode_expediteur,
+                    &h,
+                    a.max_lignes as usize,
+                );
                 return Some(self.contenu_lateral(false, false));
             }
             return None;
         }
-        self.tableau.ajouter_courrier(&c, &retenus, a.mode_expediteur, &h, a.max_lignes as usize);
+        self.tableau
+            .ajouter_courrier(&c, &retenus, a.mode_expediteur, &h, a.max_lignes as usize);
         let son = &self.cfg.son;
         voix::annoncer(voix::Annonce {
             texte: tableau::phrase_annonce(c.nom_pour_annonce(), retenus.len()),
@@ -237,7 +274,10 @@ impl Resident {
         if !self.tableau.retirer_lus(compte_id, cles, mode) {
             return None;
         }
-        crate::journal::info(&format!("{} message(s) lu(s) ailleurs : alerte mise à jour", cles.len()));
+        crate::journal::info(&format!(
+            "{} message(s) lu(s) ailleurs : alerte mise à jour",
+            cles.len()
+        ));
         if !self.tableau.a_du_courrier() {
             self.pastille = Pastille::Aucune;
         }
@@ -259,10 +299,15 @@ impl Resident {
             Etat::Connecte => {
                 self.echecs.insert(cle.clone(), 0);
                 let avant = self.tableau.lignes.len();
-                self.tableau.lignes.retain(|l| !(l.compte_id == compte_id && l.erreur));
+                self.tableau
+                    .lignes
+                    .retain(|l| !(l.compte_id == compte_id && l.erreur));
                 if self.tableau.lignes.len() != avant && self.lateral() {
                     afficher = Some(self.contenu_lateral(false, false));
-                } else if self.tableau.lignes.len() != avant && !self.historique_affiche && alerte::visible() {
+                } else if self.tableau.lignes.len() != avant
+                    && !self.historique_affiche
+                    && alerte::visible()
+                {
                     self.affiche = self.tableau.lignes.clone();
                     afficher = Some(self.contenu(self.affiche.clone(), false));
                 }
@@ -270,7 +315,10 @@ impl Resident {
             Etat::Erreur { auth, .. } => {
                 let n = self.echecs.entry(cle.clone()).or_insert(0);
                 *n += 1;
-                let deja = self.alerte_erreur.get(&compte_id).is_some_and(|t| t.elapsed() < Duration::from_secs(3600));
+                let deja = self
+                    .alerte_erreur
+                    .get(&compte_id)
+                    .is_some_and(|t| t.elapsed() < Duration::from_secs(3600));
                 if (*auth || *n >= 3)
                     && self.cfg.affichage.signaler_erreurs
                     && !deja
@@ -279,7 +327,12 @@ impl Resident {
                 {
                     self.alerte_erreur.insert(compte_id.clone(), Instant::now());
                     let a = &self.cfg.affichage;
-                    self.tableau.ajouter_erreur(&c, tableau::texte_erreur(*auth), &heure(), a.max_lignes as usize);
+                    self.tableau.ajouter_erreur(
+                        &c,
+                        tableau::texte_erreur(*auth),
+                        &heure(),
+                        a.max_lignes as usize,
+                    );
                     if self.lateral() {
                         afficher = Some(self.contenu_lateral(false, false));
                     } else {
@@ -297,19 +350,39 @@ impl Resident {
 
     fn infobulle(&self) -> String {
         let total = self.etats.len();
-        let ok = self.etats.values().filter(|e| **e == Etat::Connecte).count();
-        let erreurs = self.etats.values().filter(|e| matches!(e, Etat::Erreur { .. })).count();
+        let ok = self
+            .etats
+            .values()
+            .filter(|e| **e == Etat::Connecte)
+            .count();
+        let erreurs = self
+            .etats
+            .values()
+            .filter(|e| matches!(e, Etat::Erreur { .. }))
+            .count();
         let mut t = format!("VeilleCourrier {}", crate::config::VERSION);
         if self.cfg.comptes.is_empty() {
-            t.push_str(tr("\nAucun compte : ouvrez les réglages", "\nNo account: open the settings"));
+            t.push_str(tr(
+                "\nAucun compte : ouvrez les réglages",
+                "\nNo account: open the settings",
+            ));
         } else {
-            t.push_str(&trs(format!("\n{ok}/{total} connexion(s) active(s)"), format!("\n{ok}/{total} connection(s) active")));
+            t.push_str(&trs(
+                format!("\n{ok}/{total} connexion(s) active(s)"),
+                format!("\n{ok}/{total} connection(s) active"),
+            ));
             if erreurs > 0 {
-                t.push_str(&trs(format!(", {erreurs} en erreur"), format!(", {erreurs} failing")));
+                t.push_str(&trs(
+                    format!(", {erreurs} en erreur"),
+                    format!(", {erreurs} failing"),
+                ));
             }
         }
         if let Some(p) = self.pause_jusqua.filter(|_| self.en_pause()) {
-            t.push_str(&trs(format!("\nEn pause jusqu'à {}", p.format("%H:%M")), format!("\nPaused until {}", p.format("%H:%M"))));
+            t.push_str(&trs(
+                format!("\nEn pause jusqu'à {}", p.format("%H:%M")),
+                format!("\nPaused until {}", p.format("%H:%M")),
+            ));
         }
         t
     }
@@ -345,7 +418,11 @@ fn maj_icone(ajout: bool) {
     let Some((hwnd, pastille, pause, info, ancienne)) = avec(|r| {
         // Sans nouveau message, un compte en erreur se voit sur l'icône (rond rouge).
         let erreur = r.etats.values().any(|e| matches!(e, Etat::Erreur { .. }));
-        let p = if r.pastille == Pastille::Aucune && erreur { Pastille::Erreur } else { r.pastille };
+        let p = if r.pastille == Pastille::Aucune && erreur {
+            Pastille::Erreur
+        } else {
+            r.pastille
+        };
         (r.hwnd, p, r.en_pause(), r.infobulle(), r.icone)
     }) else {
         return;
@@ -368,7 +445,12 @@ fn maj_icone(ajout: bool) {
 }
 
 fn retirer_icone(hwnd: HWND) {
-    let nid = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: UID_ICONE, ..Default::default() };
+    let nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: UID_ICONE,
+        ..Default::default()
+    };
     // SAFETY : structure valide.
     unsafe {
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
@@ -380,7 +462,16 @@ fn retirer_icone(hwnd: HWND) {
 // ---------------------------------------------------------------------------
 
 fn menu(hwnd: HWND) {
-    let Some((voix, pause, n_hist, hist)) = avec(|r| (r.cfg.son.annonce_vocale, r.en_pause(), r.historique.len(), !r.historique.is_empty())) else { return };
+    let Some((voix, pause, n_hist, hist)) = avec(|r| {
+        (
+            r.cfg.son.annonce_vocale,
+            r.en_pause(),
+            r.historique.len(),
+            !r.historique.is_empty(),
+        )
+    }) else {
+        return;
+    };
     // SAFETY : menu créé, affiché de façon modale puis détruit ; aucun emprunt pendant TrackPopupMenu.
     let choix = unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
@@ -395,23 +486,81 @@ fn menu(hwnd: HWND) {
             }
             let _ = AppendMenuW(m, f, id, &HSTRING::from(t));
         };
-        ajouter(m, ID_HISTORIQUE, &trs(format!("Afficher les dernières alertes ({n_hist})"), format!("Show latest alerts ({n_hist})")), false, hist);
-        ajouter(m, ID_VERIFIER, tr("Vérifier maintenant", "Check now"), false, true);
+        ajouter(
+            m,
+            ID_HISTORIQUE,
+            &trs(
+                format!("Afficher les dernières alertes ({n_hist})"),
+                format!("Show latest alerts ({n_hist})"),
+            ),
+            false,
+            hist,
+        );
+        ajouter(
+            m,
+            ID_VERIFIER,
+            tr("Vérifier maintenant", "Check now"),
+            false,
+            true,
+        );
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        ajouter(m, ID_VOIX, tr("Annonce vocale", "Voice announcement"), voix, true);
-        ajouter(sous, ID_PAUSE_HEURE, tr("Pendant 1 heure", "For 1 hour"), false, true);
-        ajouter(sous, ID_PAUSE_DEMAIN, tr("Jusqu'à demain 7 h", "Until 7 am tomorrow"), false, true);
-        ajouter(sous, ID_REPRENDRE, tr("Reprendre maintenant", "Resume now"), false, pause);
-        let _ = AppendMenuW(m, MF_POPUP | if pause { MF_CHECKED } else { MF_STRING }, sous.0 as usize, &HSTRING::from(tr("Pause", "Pause")));
+        ajouter(
+            m,
+            ID_VOIX,
+            tr("Annonce vocale", "Voice announcement"),
+            voix,
+            true,
+        );
+        ajouter(
+            sous,
+            ID_PAUSE_HEURE,
+            tr("Pendant 1 heure", "For 1 hour"),
+            false,
+            true,
+        );
+        ajouter(
+            sous,
+            ID_PAUSE_DEMAIN,
+            tr("Jusqu'à demain 7 h", "Until 7 am tomorrow"),
+            false,
+            true,
+        );
+        ajouter(
+            sous,
+            ID_REPRENDRE,
+            tr("Reprendre maintenant", "Resume now"),
+            false,
+            pause,
+        );
+        let _ = AppendMenuW(
+            m,
+            MF_POPUP | if pause { MF_CHECKED } else { MF_STRING },
+            sous.0 as usize,
+            &HSTRING::from(tr("Pause", "Pause")),
+        );
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         ajouter(m, ID_REGLAGES, tr("Réglages…", "Settings…"), false, true);
         ajouter(m, ID_AIDE, tr("Aide", "Help"), false, true);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        ajouter(m, ID_QUITTER, tr("Quitter VeilleCourrier", "Quit VeilleCourrier"), false, true);
+        ajouter(
+            m,
+            ID_QUITTER,
+            tr("Quitter VeilleCourrier", "Quit VeilleCourrier"),
+            false,
+            true,
+        );
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
-        let r = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN, pt.x, pt.y, None, hwnd, None);
+        let r = TrackPopupMenu(
+            m,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN,
+            pt.x,
+            pt.y,
+            None,
+            hwnd,
+            None,
+        );
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(m);
         r.0 as usize
@@ -441,7 +590,10 @@ fn commande(hwnd: HWND, id: usize) {
                 Local::now() + chrono::Duration::hours(1)
             } else {
                 let demain = Local::now().date_naive() + chrono::Duration::days(1);
-                demain.and_hms_opt(7, 0, 0).and_then(|d| d.and_local_timezone(Local).earliest()).unwrap_or_else(|| Local::now() + chrono::Duration::hours(12))
+                demain
+                    .and_hms_opt(7, 0, 0)
+                    .and_then(|d| d.and_local_timezone(Local).earliest())
+                    .unwrap_or_else(|| Local::now() + chrono::Duration::hours(12))
             };
             avec(|r| r.pause_jusqua = Some(fin));
             alerte::masquer();
@@ -476,7 +628,9 @@ fn afficher_historique() {
             return Some(r.contenu_lateral(true, true));
         }
         let a = &r.cfg.affichage;
-        let t = r.historique.vers_tableau(&r.cfg.comptes, a.mode_expediteur, a.max_lignes as usize);
+        let t = r
+            .historique
+            .vers_tableau(&r.cfg.comptes, a.mode_expediteur, a.max_lignes as usize);
         r.historique_affiche = true;
         r.affiche = t.lignes.clone();
         Some(r.contenu(t.lignes, true))
@@ -484,7 +638,14 @@ fn afficher_historique() {
     .flatten();
     match c {
         Some(c) => alerte::afficher(c),
-        None => systeme::message("VeilleCourrier", tr("Aucun message signalé depuis le démarrage.", "No message reported since start-up."), false),
+        None => systeme::message(
+            "VeilleCourrier",
+            tr(
+                "Aucun message signalé depuis le démarrage.",
+                "No message reported since start-up.",
+            ),
+            false,
+        ),
     }
     maj_icone(false);
 }
@@ -493,11 +654,18 @@ fn afficher_historique() {
 /// (fichier apercu.toml écrit par la fenêtre des réglages), même non enregistrés.
 fn apercu(hwnd: HWND) {
     let chemin = crate::config::dossier_config().join("apercu.toml");
-    let cfg = std::fs::read_to_string(&chemin).ok().and_then(|t| Config::depuis_toml(&t).ok()).unwrap_or_else(|| Config::charger().config);
+    let cfg = std::fs::read_to_string(&chemin)
+        .ok()
+        .and_then(|t| Config::depuis_toml(&t).ok())
+        .unwrap_or_else(|| Config::charger().config);
     let _ = std::fs::remove_file(&chemin);
     lang::definir(cfg.langue);
     let mode = cfg.affichage.mode_expediteur;
-    let exemples = ["Jean Dupont <jean.dupont@exemple.fr>", "=?UTF-8?Q?Secr=C3=A9tariat_Martin?= <secretariat@exemple.fr>", "n.martin@exemple.fr"];
+    let exemples = [
+        "Jean Dupont <jean.dupont@exemple.fr>",
+        "=?UTF-8?Q?Secr=C3=A9tariat_Martin?= <secretariat@exemple.fr>",
+        "n.martin@exemple.fr",
+    ];
     let mut t = Tableau::default();
     let mut comptes = cfg.comptes.clone();
     if comptes.is_empty() {
@@ -507,11 +675,20 @@ fn apercu(hwnd: HWND) {
     }
     for (i, c) in comptes.iter().take(3).enumerate() {
         let e = expediteur::depuis_valeur(exemples[i % exemples.len()]);
-        let liste = if i == 1 { vec![e.clone(), e.clone(), e] } else { vec![e] };
+        let liste = if i == 1 {
+            vec![e.clone(), e.clone(), e]
+        } else {
+            vec![e]
+        };
         t.ajouter_courrier(c, &liste, mode, &heure(), cfg.affichage.max_lignes as usize);
     }
     if let Some(c) = comptes.get(3) {
-        t.ajouter_erreur(c, tableau::texte_erreur(false), &heure(), cfg.affichage.max_lignes as usize);
+        t.ajouter_erreur(
+            c,
+            tableau::texte_erreur(false),
+            &heure(),
+            cfg.affichage.max_lignes as usize,
+        );
     }
     let marques = t.lignes.iter().map(|l| l.couleur).collect();
     avec(|r| {
@@ -522,7 +699,12 @@ fn apercu(hwnd: HWND) {
     // Après l'aperçu, on revient au style réellement enregistré.
     // SAFETY : minuteur sur la fenêtre du résident.
     unsafe {
-        SetTimer(Some(hwnd), MINUTEUR_APERCU, (cfg.affichage.duree_s.max(3) + 3) * 1000, None);
+        SetTimer(
+            Some(hwnd),
+            MINUTEUR_APERCU,
+            (cfg.affichage.duree_s.max(3) + 3) * 1000,
+            None,
+        );
     }
 }
 
@@ -548,8 +730,15 @@ fn traiter_evenements() {
         let suivant = avec(|r| r.rx.try_recv().ok()).flatten();
         let Some(ev) = suivant else { break };
         let a_afficher = avec(|r| match ev {
-            Evenement::Courrier { compte_id, expediteurs } => r.courrier(&compte_id, expediteurs),
-            Evenement::Etat { cle, compte_id, etat } => r.etat(cle, compte_id, etat),
+            Evenement::Courrier {
+                compte_id,
+                expediteurs,
+            } => r.courrier(&compte_id, expediteurs),
+            Evenement::Etat {
+                cle,
+                compte_id,
+                etat,
+            } => r.etat(cle, compte_id, etat),
             Evenement::Lus { compte_id, cles } => r.lus(&compte_id, &cles),
         })
         .flatten();
@@ -598,7 +787,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let i = wp.0;
                 let suite = avec(|r| {
                     let ligne = r.affiche.get(i).cloned()?;
-                    let ouvrir = r.cfg.compte(&ligne.compte_id).map(|c| c.ouvrir.clone()).unwrap_or_default();
+                    let ouvrir = r
+                        .cfg
+                        .compte(&ligne.compte_id)
+                        .map(|c| c.ouvrir.clone())
+                        .unwrap_or_default();
                     r.tableau.retirer_compte(&ligne.compte_id);
                     r.pastille = Pastille::Aucune;
                     if r.lateral() {
@@ -607,7 +800,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         return Some((ouvrir, Some(r.contenu_lateral(false, false))));
                     }
                     r.affiche.remove(i);
-                    let reste = (!r.affiche.is_empty()).then(|| r.contenu(r.affiche.clone(), r.historique_affiche));
+                    let reste = (!r.affiche.is_empty())
+                        .then(|| r.contenu(r.affiche.clone(), r.historique_affiche));
                     Some((ouvrir, reste))
                 })
                 .flatten();
@@ -673,11 +867,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     if let Some(l) = lang_reelle {
                         lang::definir(l);
                     }
-                    if !alerte::visible() || avec(|r| r.lateral()).unwrap_or(false) || avec(|r| r.historique_affiche).unwrap_or(false) {
+                    if !alerte::visible()
+                        || avec(|r| r.lateral()).unwrap_or(false)
+                        || avec(|r| r.historique_affiche).unwrap_or(false)
+                    {
                         installer_style_alerte();
                     }
                 } else if wp.0 == MINUTEUR_OCCUPE {
-                    let occupe = avec(|r| r.lateral() && r.cfg.silence.plein_ecran).unwrap_or(false) && systeme::utilisateur_occupe();
+                    let occupe = avec(|r| r.lateral() && r.cfg.silence.plein_ecran)
+                        .unwrap_or(false)
+                        && systeme::utilisateur_occupe();
                     alerte::suspendre(occupe);
                 } else if wp.0 == MINUTEUR_PAUSE && !avec(|r| r.en_pause()).unwrap_or(false) {
                     let _ = KillTimer(Some(hwnd), MINUTEUR_PAUSE);
@@ -721,7 +920,10 @@ pub fn executer() {
     let cfg = ch.config;
     lang::definir(cfg.langue);
     crate::journal::activer(cfg.general.journal);
-    crate::journal::info(&format!("démarrage de VeilleCourrier {}", crate::config::VERSION));
+    crate::journal::info(&format!(
+        "démarrage de VeilleCourrier {}",
+        crate::config::VERSION
+    ));
     if let Some(a) = ch.avertissement {
         crate::journal::erreur(&a);
         systeme::message("VeilleCourrier", &a, true);
@@ -739,7 +941,9 @@ pub fn executer() {
 
     // SAFETY : création de la fenêtre cachée et boucle de messages du fil principal.
     unsafe {
-        let Ok(module) = windows::Win32::System::LibraryLoader::GetModuleHandleW(None) else { return };
+        let Ok(module) = windows::Win32::System::LibraryLoader::GetModuleHandleW(None) else {
+            return;
+        };
         let instance = HINSTANCE(module.0);
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -749,8 +953,28 @@ pub fn executer() {
             ..Default::default()
         };
         RegisterClassExW(&wc);
-        let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASSE_RESIDENT, w!("VeilleCourrier"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance), None) else {
-            systeme::message("VeilleCourrier", tr("Impossible de créer la fenêtre principale.", "Cannot create the main window."), true);
+        let Ok(hwnd) = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            CLASSE_RESIDENT,
+            w!("VeilleCourrier"),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        ) else {
+            systeme::message(
+                "VeilleCourrier",
+                tr(
+                    "Impossible de créer la fenêtre principale.",
+                    "Cannot create the main window.",
+                ),
+                true,
+            );
             return;
         };
         if let Err(e) = alerte::creer(instance, hwnd) {

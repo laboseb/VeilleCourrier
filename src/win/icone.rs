@@ -23,7 +23,9 @@ fn echantillon(x: f32, y: f32, pastille: Pastille) -> Option<(Rgb, f32)> {
             None => (c, a),
             Some((c0, a0)) => {
                 let a2 = a + a0 * (1.0 - a);
-                let m = |i: usize| ((c[i] as f32 * a + c0[i] as f32 * a0 * (1.0 - a)) / a2.max(1e-6)) as u8;
+                let m = |i: usize| {
+                    ((c[i] as f32 * a + c0[i] as f32 * a0 * (1.0 - a)) / a2.max(1e-6)) as u8
+                };
                 ([m(0), m(1), m(2)], a2)
             }
         })
@@ -31,7 +33,13 @@ fn echantillon(x: f32, y: f32, pastille: Pastille) -> Option<(Rgb, f32)> {
     // Corps de l'enveloppe (rectangle arrondi).
     let (x0, x1, y0, y1, r) = (0.06f32, 0.94f32, 0.20f32, 0.82f32, 0.10f32);
     let dans_rect = |x: f32, y: f32, marge: f32| {
-        let (ax0, ax1, ay0, ay1, rr) = (x0 + marge, x1 - marge, y0 + marge, y1 - marge, (r - marge).max(0.0));
+        let (ax0, ax1, ay0, ay1, rr) = (
+            x0 + marge,
+            x1 - marge,
+            y0 + marge,
+            y1 - marge,
+            (r - marge).max(0.0),
+        );
         if x < ax0 || x > ax1 || y < ay0 || y > ay1 {
             return false;
         }
@@ -44,7 +52,8 @@ fn echantillon(x: f32, y: f32, pastille: Pastille) -> Option<(Rgb, f32)> {
         if dans_rect(x, y, ep) {
             poser(charte::NUIT_SURFACE, 1.0);
             // Rabat en V.
-            let d = distance_segment(x, y, (x0 + 0.04, y0 + 0.05), (0.5, 0.55)).min(distance_segment(x, y, (0.5, 0.55), (x1 - 0.04, y0 + 0.05)));
+            let d = distance_segment(x, y, (x0 + 0.04, y0 + 0.05), (0.5, 0.55))
+                .min(distance_segment(x, y, (0.5, 0.55), (x1 - 0.04, y0 + 0.05)));
             if d <= ep / 2.0 {
                 poser(charte::OR, 1.0);
             }
@@ -137,7 +146,13 @@ pub fn creer(taille: i32, pastille: Pastille, attenue: bool) -> Option<HICON> {
         std::ptr::copy_nonoverlapping(donnees.as_ptr(), bits as *mut u8, donnees.len());
         let masque_octets = vec![0u8; ((t as usize).div_ceil(16) * 2) * t as usize];
         let masque = CreateBitmap(t, t, 1, 1, Some(masque_octets.as_ptr() as *const _));
-        let info = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: masque, hbmColor: couleur };
+        let info = ICONINFO {
+            fIcon: true.into(),
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: masque,
+            hbmColor: couleur,
+        };
         let icone = CreateIconIndirect(&info).ok();
         let _ = DeleteObject(couleur.into());
         let _ = DeleteObject(masque.into());

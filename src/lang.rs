@@ -31,10 +31,18 @@ pub fn actuelle() -> Langue {
 
 /// Renvoie le texte dans la langue active.
 pub fn tr(fr: &'static str, en: &'static str) -> &'static str {
-    if ANGLAIS.load(Ordering::Relaxed) { en } else { fr }
+    if ANGLAIS.load(Ordering::Relaxed) {
+        en
+    } else {
+        fr
+    }
 }
 
 /// Variante pour des textes construits (format!).
 pub fn trs(fr: String, en: String) -> String {
-    if ANGLAIS.load(Ordering::Relaxed) { en } else { fr }
+    if ANGLAIS.load(Ordering::Relaxed) {
+        en
+    } else {
+        fr
+    }
 }

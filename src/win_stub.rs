@@ -21,6 +21,7 @@ pub mod systeme {
     pub fn instance_unique(_n: &str) -> Option<()> {
         Some(())
     }
+    pub fn liberer(_h: ()) {}
     pub fn demarrage_auto(_a: bool) {}
     pub fn windows_sombre() -> bool {
         true

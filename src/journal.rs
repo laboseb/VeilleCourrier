@@ -27,12 +27,23 @@ pub fn ecrire(niveau: &str, message: &str) {
     if let Some(d) = chemin.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    if std::fs::metadata(&chemin).map(|m| m.len() > TAILLE_MAX).unwrap_or(false) {
+    if std::fs::metadata(&chemin)
+        .map(|m| m.len() > TAILLE_MAX)
+        .unwrap_or(false)
+    {
         let _ = std::fs::rename(&chemin, chemin.with_extension("log.old"));
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&chemin) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&chemin)
+    {
         let horodatage = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        let msg: String = message.chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect();
+        let msg: String = message
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(500)
+            .collect();
         let _ = writeln!(f, "{horodatage} [{niveau}] {msg}");
     }
 }

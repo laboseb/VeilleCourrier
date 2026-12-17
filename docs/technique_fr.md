@@ -2,12 +2,12 @@
 
 ## A. Installation
 
-- Lancez `VeilleCourrier-1.1.1-setup.exe`. L'installation se fait **pour l'utilisateur courant**, sans droit administrateur, dans `%LOCALAPPDATA%\Programs\VeilleCourrier` (un administrateur peut choisir « pour tous les utilisateurs »).
+- Lancez `VeilleCourrier-1.1.2-setup.exe`. L'installation se fait **pour l'utilisateur courant**, sans droit administrateur, dans `%LOCALAPPDATA%\Programs\VeilleCourrier` (un administrateur peut choisir « pour tous les utilisateurs »).
 - Options : démarrage avec Windows (coché), raccourci sur le Bureau.
 - Le menu Démarrer contient : VeilleCourrier, Réglages, Aide, Documentation FR et EN, Désinstaller.
 - Mise à jour : relancez un setup plus récent ; il ferme le résident (mutex `Local\VeilleCourrier.Resident`) puis remplace l'exécutable. Les réglages sont conservés.
 - Désinstallation : le résident est arrêté, le démarrage automatique retiré ; une question permet de garder ou d'effacer réglages et secrets.
-- Déploiement en nombre : `VeilleCourrier-1.1.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (installation par utilisateur, par exemple dans un script d'ouverture de session). La configuration peut ensuite être importée (onglet Général) ; chaque utilisateur saisit ses propres mots de passe.
+- Déploiement en nombre : `VeilleCourrier-1.1.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (installation par utilisateur, par exemple dans un script d'ouverture de session). La configuration peut ensuite être importée (onglet Général) ; chaque utilisateur saisit ses propres mots de passe.
 
 ## B. Compiler soi-même, pas à pas
 
@@ -73,3 +73,10 @@ Modules principaux :
 - **Proxy authentifié** non pris en charge pour IMAP ; script PAC utilisé seulement pour EWS et OAuth2.
 - **Partage d'écran** (Teams, Zoom) non détecté par Windows : utilisez la Pause ou un mode d'affichage discret.
 - La fenêtre des réglages utilise l'accélération graphique (DirectX 12, ou rendu logiciel WARP sur machine virtuelle). Si elle ne peut pas s'ouvrir, un message l'indique ; le fichier `config.toml` reste modifiable à la main.
+
+## Dépannage de la fenêtre des réglages
+
+- `VeilleCourrier.exe --reglages` ouvre la fenêtre dans un second processus et le surveille. Si rien ne s'affiche (erreur graphique, pilote bloqué plus de 20 s, plantage du pilote), il réessaie en **rendu logiciel** (Direct3D 12 WARP, puis OpenGL). Quand ce second essai réussit, il est utilisé directement aux ouvertures suivantes (fichier `%LOCALAPPDATA%\VeilleCourrier\rendu_logiciel`, à supprimer pour revenir au rendu normal).
+- Chaque étape est consignée dans `%LOCALAPPDATA%\VeilleCourrier\journal.log` : cartes graphiques trouvées, carte retenue, erreurs et codes de sortie.
+- `VeilleCourrier.exe --diagnostic` affiche et consigne les cartes graphiques vues par l'application.
+- `VeilleCourrier.exe --reglages --logiciel` impose le rendu logiciel.

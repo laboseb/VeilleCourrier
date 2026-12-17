@@ -58,12 +58,20 @@ pub const PALETTE_IVOIRE: Palette = Palette {
 /// Texte lisible (blanc ou bleu nuit) sur une couleur donnée.
 pub fn texte_sur(c: Rgb) -> Rgb {
     let l = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-    if l > 0.40 { NUIT_FOND } else { [0xFF, 0xFF, 0xFF] }
+    if l > 0.40 {
+        NUIT_FOND
+    } else {
+        [0xFF, 0xFF, 0xFF]
+    }
 }
 
 fn lin(v: u8) -> f32 {
     let c = v as f32 / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 /// Image ARGB (pré-multipliée) d'un disque lissé, avec anneau facultatif.
@@ -83,7 +91,11 @@ pub fn disque_bgra(taille: usize, plein: Rgb, anneau: Option<(Rgb, f32)>, creux:
                     let d = (dx * dx + dy * dy).sqrt();
                     if d <= r - 0.5 {
                         cov_ext += 1.0;
-                        let limite = if creux { r - 0.5 - (taille as f32 * 0.16).max(1.5) } else { r - 0.5 - ep_anneau };
+                        let limite = if creux {
+                            r - 0.5 - (taille as f32 * 0.16).max(1.5)
+                        } else {
+                            r - 0.5 - ep_anneau
+                        };
                         if d <= limite {
                             cov_int += 1.0;
                         }

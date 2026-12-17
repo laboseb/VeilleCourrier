@@ -82,7 +82,8 @@ async fn ouvrir(c: &Compte, ctx: &Contexte) -> Result<Session> {
                 .map_err(|_| anyhow!("délai dépassé à l'identification"))?;
             match r {
                 Ok(s) => s,
-                Err((async_imap::error::Error::No(m), _)) | Err((async_imap::error::Error::Bad(m), _)) => {
+                Err((async_imap::error::Error::No(m), _))
+                | Err((async_imap::error::Error::Bad(m), _)) => {
                     return Err(ErreurAuth(format!("identification refusée : {m}")).into());
                 }
                 Err((e, _)) => return Err(anyhow!(e).context("identification")),
@@ -90,7 +91,13 @@ async fn ouvrir(c: &Compte, ctx: &Contexte) -> Result<Session> {
         }
         Auth::OauthGoogle | Auth::OauthMicrosoft => {
             let jeton = crate::oauth::jeton_acces(c, &ctx.general).await?;
-            let mut x = XOAuth2 { chaine: format!("user={utilisateur}\x01auth=Bearer {}\x01\x01", jeton.as_str()), envoye: false };
+            let mut x = XOAuth2 {
+                chaine: format!(
+                    "user={utilisateur}\x01auth=Bearer {}\x01\x01",
+                    jeton.as_str()
+                ),
+                envoye: false,
+            };
             let r = tokio::time::timeout(DELAI_COMMANDE, client.authenticate("XOAUTH2", &mut x))
                 .await
                 .map_err(|_| anyhow!("délai dépassé à l'identification OAuth2"))?;
@@ -98,7 +105,8 @@ async fn ouvrir(c: &Compte, ctx: &Contexte) -> Result<Session> {
             x.chaine.zeroize();
             match r {
                 Ok(s) => s,
-                Err((async_imap::error::Error::No(m), _)) | Err((async_imap::error::Error::Bad(m), _)) => {
+                Err((async_imap::error::Error::No(m), _))
+                | Err((async_imap::error::Error::Bad(m), _)) => {
                     crate::oauth::oublier_jeton(&c.id);
                     return Err(ErreurAuth(format!("jeton OAuth2 refusé : {m}")).into());
                 }
@@ -148,7 +156,11 @@ async fn verifier_lus(s: &mut Session, suivis: &mut Vec<u32>) -> Result<Vec<u32>
     if suivis.is_empty() {
         return Ok(Vec::new());
     }
-    let ensemble = suivis.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+    let ensemble = suivis
+        .iter()
+        .map(|u| u.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     let r = tokio::time::timeout(DELAI_COMMANDE, async {
         let flux = s.uid_fetch(&ensemble, "(UID FLAGS)").await?;
         let v: Vec<async_imap::types::Fetch> = flux.try_collect().await?;
@@ -157,7 +169,11 @@ async fn verifier_lus(s: &mut Session, suivis: &mut Vec<u32>) -> Result<Vec<u32>
     .await
     .map_err(|_| anyhow!("délai dépassé (lecture des drapeaux)"))?;
     let non_lus: Vec<u32> = match r {
-        Ok(v) => v.iter().filter(|f| !est_lu(f)).filter_map(|f| f.uid).collect(),
+        Ok(v) => v
+            .iter()
+            .filter(|f| !est_lu(f))
+            .filter_map(|f| f.uid)
+            .collect(),
         // Plus aucun de ces messages dans le dossier.
         Err(async_imap::error::Error::No(_)) => Vec::new(),
         Err(e) => return Err(anyhow!(e).context("lecture des drapeaux")),
@@ -169,7 +185,11 @@ async fn verifier_lus(s: &mut Session, suivis: &mut Vec<u32>) -> Result<Vec<u32>
 
 /// Cherche les messages plus récents que le repère et renvoie leurs expéditeurs
 /// (messages déjà lus exclus), avec leur UID.
-async fn nouveaux(s: &mut Session, repere: &mut Repere, dossier: &str) -> Result<Vec<(u32, Expediteur)>> {
+async fn nouveaux(
+    s: &mut Session,
+    repere: &mut Repere,
+    dossier: &str,
+) -> Result<Vec<(u32, Expediteur)>> {
     let debut = repere.dernier.saturating_add(1);
     let r = tokio::time::timeout(DELAI_COMMANDE, async {
         let flux = s.uid_fetch(format!("{debut}:*"), "(UID)").await?;
@@ -183,16 +203,34 @@ async fn nouveaux(s: &mut Session, repere: &mut Repere, dossier: &str) -> Result
         Err(async_imap::error::Error::No(_)) | Err(async_imap::error::Error::Bad(_)) => Vec::new(),
         Err(e) => return Err(anyhow!(e).context("recherche des nouveaux messages")),
     };
-    let mut uids: Vec<u32> = liste.iter().filter_map(|f| f.uid).filter(|u| *u > repere.dernier).collect();
+    let mut uids: Vec<u32> = liste
+        .iter()
+        .filter_map(|f| f.uid)
+        .filter(|u| *u > repere.dernier)
+        .collect();
     uids.sort_unstable();
     uids.dedup();
-    let Some(&max) = uids.last() else { return Ok(Vec::new()) };
+    let Some(&max) = uids.last() else {
+        return Ok(Vec::new());
+    };
 
     // En-têtes From des derniers messages seulement (au plus MAX_ENTETES).
-    let a_lire: Vec<u32> = uids.iter().rev().take(MAX_ENTETES as usize).rev().copied().collect();
-    let ensemble = a_lire.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+    let a_lire: Vec<u32> = uids
+        .iter()
+        .rev()
+        .take(MAX_ENTETES as usize)
+        .rev()
+        .copied()
+        .collect();
+    let ensemble = a_lire
+        .iter()
+        .map(|u| u.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     let r = tokio::time::timeout(DELAI_COMMANDE, async {
-        let flux = s.uid_fetch(&ensemble, "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM)])").await?;
+        let flux = s
+            .uid_fetch(&ensemble, "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM)])")
+            .await?;
         let v: Vec<async_imap::types::Fetch> = flux.try_collect().await?;
         Ok::<_, async_imap::error::Error>(v)
     })
@@ -203,7 +241,17 @@ async fn nouveaux(s: &mut Session, repere: &mut Repere, dossier: &str) -> Result
     let mut parus: Vec<(u32, Expediteur)> = r
         .iter()
         .filter(|f| !est_lu(f))
-        .filter_map(|f| f.uid.map(|u| (u, f.header().map(expediteur::depuis_entetes).unwrap_or_default().avec_cle(cle_message(dossier, u)))))
+        .filter_map(|f| {
+            f.uid.map(|u| {
+                (
+                    u,
+                    f.header()
+                        .map(expediteur::depuis_entetes)
+                        .unwrap_or_default()
+                        .avec_cle(cle_message(dossier, u)),
+                )
+            })
+        })
         .collect();
     parus.sort_by_key(|(u, _)| *u);
     // Messages au-delà de MAX_ENTETES : comptés sans expéditeur.
@@ -223,7 +271,14 @@ fn vider_non_sollicites(s: &mut Session) {
 
 /// Une session complète : connexion, attente, détection. Ne rend la main qu'en cas d'erreur
 /// (ou d'arrêt demandé, avec Ok).
-async fn session(c: &Compte, dossier: &str, cle: &str, ctx: &Contexte, memoire: &std::sync::Mutex<Option<Repere>>, suivis_m: &std::sync::Mutex<Vec<u32>>) -> Result<()> {
+async fn session(
+    c: &Compte,
+    dossier: &str,
+    cle: &str,
+    ctx: &Contexte,
+    memoire: &std::sync::Mutex<Option<Repere>>,
+    suivis_m: &std::sync::Mutex<Vec<u32>>,
+) -> Result<()> {
     // Le repère survit aux reconnexions : les messages arrivés pendant une coupure sont signalés.
     let lire = || memoire.lock().map(|g| *g).unwrap_or(None);
     let ecrire = |r: Repere| {
@@ -233,7 +288,9 @@ async fn session(c: &Compte, dossier: &str, cle: &str, ctx: &Contexte, memoire: 
     };
     let mut repere = lire();
     let mut s = ouvrir(c, ctx).await?;
-    let boite = avec_delai("ouverture du dossier", s.examine(dossier)).await.map_err(|e| anyhow!("dossier « {dossier} » : {e:#}"))?;
+    let boite = avec_delai("ouverture du dossier", s.examine(dossier))
+        .await
+        .map_err(|e| anyhow!("dossier « {dossier} » : {e:#}"))?;
     let validite = boite.uid_validity.unwrap_or(0);
     let mut suivis: Vec<u32> = suivis_m.lock().map(|g| g.clone()).unwrap_or_default();
     let garder = |v: &Vec<u32>| {
@@ -248,17 +305,29 @@ async fn session(c: &Compte, dossier: &str, cle: &str, ctx: &Contexte, memoire: 
             if !suivis.is_empty() {
                 let cles = suivis.drain(..).map(|u| cle_message(dossier, u)).collect();
                 garder(&suivis);
-                ctx.emettre(Evenement::Lus { compte_id: c.id.clone(), cles });
+                ctx.emettre(Evenement::Lus {
+                    compte_id: c.id.clone(),
+                    cles,
+                });
             }
             let d = dernier_uid(&mut s, boite.uid_next).await?;
-            let r = Repere { validite, dernier: d };
+            let r = Repere {
+                validite,
+                dernier: d,
+            };
             repere = Some(r);
             ecrire(r);
         }
     }
-    let idle = c.mode == ModeSurveillance::Push && avec_delai("capacités", s.capabilities()).await?.has_str("IDLE");
+    let idle = c.mode == ModeSurveillance::Push
+        && avec_delai("capacités", s.capabilities())
+            .await?
+            .has_str("IDLE");
     ctx.etat(cle, &c.id, Etat::Connecte);
-    crate::journal::info(&format!("{cle} : connecté ({})", if idle { "IDLE" } else { "relève" }));
+    crate::journal::info(&format!(
+        "{cle} : connecté ({})",
+        if idle { "IDLE" } else { "relève" }
+    ));
 
     loop {
         // Contrôle (y compris des messages arrivés pendant une coupure).
@@ -269,14 +338,20 @@ async fn session(c: &Compte, dossier: &str, cle: &str, ctx: &Contexte, memoire: 
             let lus = verifier_lus(&mut s, &mut suivis).await?;
             if !lus.is_empty() {
                 let cles = lus.into_iter().map(|u| cle_message(dossier, u)).collect();
-                ctx.emettre(Evenement::Lus { compte_id: c.id.clone(), cles });
+                ctx.emettre(Evenement::Lus {
+                    compte_id: c.id.clone(),
+                    cles,
+                });
             }
             if !liste.is_empty() {
                 suivis.extend(liste.iter().map(|(u, _)| *u));
                 if suivis.len() > MAX_SUIVIS {
                     suivis.drain(..suivis.len() - MAX_SUIVIS);
                 }
-                ctx.emettre(Evenement::Courrier { compte_id: c.id.clone(), expediteurs: liste.into_iter().map(|(_, e)| e).collect() });
+                ctx.emettre(Evenement::Courrier {
+                    compte_id: c.id.clone(),
+                    expediteurs: liste.into_iter().map(|(_, e)| e).collect(),
+                });
             }
             garder(&suivis);
         }
@@ -313,7 +388,10 @@ async fn session(c: &Compte, dossier: &str, cle: &str, ctx: &Contexte, memoire: 
                 .map_err(|_| anyhow!("délai dépassé (fin IDLE)"))?
                 .context("fin IDLE")?;
         } else {
-            if !ctx.patienter(Duration::from_secs(c.intervalle() as u64)).await {
+            if !ctx
+                .patienter(Duration::from_secs(c.intervalle() as u64))
+                .await
+            {
                 let _ = tokio::time::timeout(Duration::from_secs(5), s.logout()).await;
                 return Ok(());
             }
@@ -329,7 +407,10 @@ pub async fn surveiller(c: Compte, dossier: String, ctx: Contexte) {
     let suivis = std::sync::Mutex::new(Vec::<u32>::new());
     let id = c.id.clone();
     let ctx2 = ctx.clone();
-    crate::superviseur::boucle(cle.clone(), id, ctx2, || session(&c, &dossier, &cle, &ctx, &memoire, &suivis)).await;
+    crate::superviseur::boucle(cle.clone(), id, ctx2, || {
+        session(&c, &dossier, &cle, &ctx, &memoire, &suivis)
+    })
+    .await;
 }
 
 /// Test ponctuel d'un compte (bouton « Tester » des réglages).
@@ -338,16 +419,30 @@ pub async fn tester(c: &Compte, ctx: &Contexte) -> Result<String> {
     let mut lignes = Vec::new();
     for d in c.dossiers_effectifs() {
         match avec_delai("ouverture du dossier", s.examine(&d)).await {
-            Ok(b) => lignes.push(crate::lang::trs(format!("« {d} » : {} message(s)", b.exists), format!("\"{d}\": {} message(s)", b.exists))),
+            Ok(b) => lignes.push(crate::lang::trs(
+                format!("« {d} » : {} message(s)", b.exists),
+                format!("\"{d}\": {} message(s)", b.exists),
+            )),
             Err(e) => lignes.push(format!("« {d} » : {e:#}")),
         }
     }
-    let idle = avec_delai("capacités", s.capabilities()).await.map(|c| c.has_str("IDLE")).unwrap_or(false);
+    let idle = avec_delai("capacités", s.capabilities())
+        .await
+        .map(|c| c.has_str("IDLE"))
+        .unwrap_or(false);
     let _ = tokio::time::timeout(Duration::from_secs(5), s.logout()).await;
     lignes.push(if idle {
-        crate::lang::tr("IDLE (alerte immédiate) disponible.", "IDLE (instant alert) available.").to_string()
+        crate::lang::tr(
+            "IDLE (alerte immédiate) disponible.",
+            "IDLE (instant alert) available.",
+        )
+        .to_string()
     } else {
-        crate::lang::tr("IDLE indisponible : relève périodique utilisée.", "IDLE unavailable: periodic polling used.").to_string()
+        crate::lang::tr(
+            "IDLE indisponible : relève périodique utilisée.",
+            "IDLE unavailable: periodic polling used.",
+        )
+        .to_string()
     });
     Ok(lignes.join("\n"))
 }
@@ -361,7 +456,9 @@ mod integration {
 
     fn depot(fichier: &str, from: &str) {
         let tmp = format!("/tmp/dv/mail/test/Maildir/tmp/{fichier}");
-        let corps = format!("From: {from}\r\nTo: test@localhost\r\nSubject: =?UTF-8?Q?Secret_m=C3=A9dical?=\r\n\r\nCorps confidentiel\r\n");
+        let corps = format!(
+            "From: {from}\r\nTo: test@localhost\r\nSubject: =?UTF-8?Q?Secret_m=C3=A9dical?=\r\n\r\nCorps confidentiel\r\n"
+        );
         std::fs::write(&tmp, corps).unwrap();
         std::fs::rename(&tmp, format!("/tmp/dv/mail/test/Maildir/new/{fichier}")).unwrap();
     }
@@ -395,7 +492,11 @@ mod integration {
         (ctx, recus)
     }
 
-    async fn attendre<F: Fn(&[Evenement]) -> bool>(r: &Arc<Mutex<Vec<Evenement>>>, f: F, s: u64) -> bool {
+    async fn attendre<F: Fn(&[Evenement]) -> bool>(
+        r: &Arc<Mutex<Vec<Evenement>>>,
+        f: F,
+        s: u64,
+    ) -> bool {
         for _ in 0..(s * 10) {
             if f(&r.lock().unwrap()) {
                 return true;
@@ -406,7 +507,15 @@ mod integration {
     }
 
     fn courriers(v: &[Evenement]) -> Vec<Vec<Expediteur>> {
-        v.iter().filter_map(|e| if let Evenement::Courrier { expediteurs, .. } = e { Some(expediteurs.clone()) } else { None }).collect()
+        v.iter()
+            .filter_map(|e| {
+                if let Evenement::Courrier { expediteurs, .. } = e {
+                    Some(expediteurs.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn compte(mode: ModeSurveillance) -> Compte {
@@ -437,12 +546,33 @@ mod integration {
         let c = compte(ModeSurveillance::Push);
         let (ctx, recus) = contexte();
         let t = tokio::spawn(surveiller(c.clone(), "INBOX".into(), ctx.clone()));
-        assert!(attendre(&recus, |v| v.iter().any(|e| matches!(e, Evenement::Etat { etat: Etat::Connecte, .. })), 15).await, "pas connecté : {:?}", recus.lock().unwrap());
+        assert!(
+            attendre(
+                &recus,
+                |v| v.iter().any(|e| matches!(
+                    e,
+                    Evenement::Etat {
+                        etat: Etat::Connecte,
+                        ..
+                    }
+                )),
+                15
+            )
+            .await,
+            "pas connecté : {:?}",
+            recus.lock().unwrap()
+        );
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert!(courriers(&recus.lock().unwrap()).is_empty(), "l'existant ne doit pas être signalé");
+        assert!(
+            courriers(&recus.lock().unwrap()).is_empty(),
+            "l'existant ne doit pas être signalé"
+        );
         let t0 = std::time::Instant::now();
         depot("n1.eml", "=?UTF-8?B?w4lsaXNl?= Martin <elise@x.fr>");
-        assert!(attendre(&recus, |v| !courriers(v).is_empty(), 10).await, "IDLE : rien reçu");
+        assert!(
+            attendre(&recus, |v| !courriers(v).is_empty(), 10).await,
+            "IDLE : rien reçu"
+        );
         println!("IDLE : alerte en {:?}", t0.elapsed());
         let c1 = courriers(&recus.lock().unwrap());
         assert_eq!(c1[0].len(), 1);
@@ -452,39 +582,81 @@ mod integration {
         // 1 bis. Message lu depuis un autre logiciel : l'alerte doit être retirée.
         let t0 = std::time::Instant::now();
         marquer_lu("n1.eml");
-        let lus = |v: &[Evenement]| v.iter().any(|e| matches!(e, Evenement::Lus { cles, .. } if cles.contains(&cle_n1)));
-        assert!(attendre(&recus, lus, 10).await, "lecture ailleurs non détectée : {:?}", recus.lock().unwrap());
+        let lus = |v: &[Evenement]| {
+            v.iter()
+                .any(|e| matches!(e, Evenement::Lus { cles, .. } if cles.contains(&cle_n1)))
+        };
+        assert!(
+            attendre(&recus, lus, 10).await,
+            "lecture ailleurs non détectée : {:?}",
+            recus.lock().unwrap()
+        );
         println!("Lu ailleurs : alerte retirée en {:?}", t0.elapsed());
 
         // 2. Trois messages d'un coup.
         depot("n2.eml", "A <a@x.fr>");
         depot("n3.eml", "B <b@x.fr>");
         depot("n4.eml", "C <c@x.fr>");
-        assert!(attendre(&recus, |v| courriers(v).iter().map(|l| l.len()).sum::<usize>() >= 4, 10).await);
+        assert!(
+            attendre(
+                &recus,
+                |v| courriers(v).iter().map(|l| l.len()).sum::<usize>() >= 4,
+                10
+            )
+            .await
+        );
 
         // 3. Les messages ne sont pas marqués comme lus (restent dans new/ ou cur/ sans drapeau S).
-        for e in std::fs::read_dir("/tmp/dv/mail/test/Maildir/cur").unwrap().flatten() {
+        for e in std::fs::read_dir("/tmp/dv/mail/test/Maildir/cur")
+            .unwrap()
+            .flatten()
+        {
             let n = e.file_name().to_string_lossy().to_string();
             // n1 a été marqué lu volontairement (étape 1 bis), pas par VeilleCourrier.
-            assert!(n.starts_with("n1.eml") || (!n.contains(":2,S") && !n.ends_with('S')), "message marqué lu : {n}");
+            assert!(
+                n.starts_with("n1.eml") || (!n.contains(":2,S") && !n.ends_with('S')),
+                "message marqué lu : {n}"
+            );
         }
 
         // 4. Vérifier maintenant + arrêt propre.
         ctx.verifier.notify_waiters();
         tokio::time::sleep(Duration::from_millis(500)).await;
         ctx.annuler.cancel();
-        tokio::time::timeout(Duration::from_secs(5), t).await.expect("arrêt trop lent").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), t)
+            .await
+            .expect("arrêt trop lent")
+            .unwrap();
 
         // 5. Relève : nouveau message détecté après « Vérifier maintenant ».
         let c = compte(ModeSurveillance::Releve);
         let (ctx, recus) = contexte();
         let t = tokio::spawn(surveiller(c, "INBOX".into(), ctx.clone()));
-        assert!(attendre(&recus, |v| v.iter().any(|e| matches!(e, Evenement::Etat { etat: Etat::Connecte, .. })), 15).await);
+        assert!(
+            attendre(
+                &recus,
+                |v| v.iter().any(|e| matches!(
+                    e,
+                    Evenement::Etat {
+                        etat: Etat::Connecte,
+                        ..
+                    }
+                )),
+                15
+            )
+            .await
+        );
         depot("n5.eml", "\"Dupont, Jean\" <jd@x.fr>");
         tokio::time::sleep(Duration::from_millis(300)).await;
         ctx.verifier.notify_waiters();
-        assert!(attendre(&recus, |v| !courriers(v).is_empty(), 10).await, "relève : rien reçu");
-        assert_eq!(courriers(&recus.lock().unwrap())[0][0].nom.as_deref(), Some("Dupont, Jean"));
+        assert!(
+            attendre(&recus, |v| !courriers(v).is_empty(), 10).await,
+            "relève : rien reçu"
+        );
+        assert_eq!(
+            courriers(&recus.lock().unwrap())[0][0].nom.as_deref(),
+            Some("Dupont, Jean")
+        );
         ctx.annuler.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(5), t).await;
 
@@ -493,15 +665,47 @@ mod integration {
         crate::secrets::ecrire(&c.id, crate::secrets::Genre::MotDePasse, "faux").unwrap();
         let (ctx, recus) = contexte();
         let t = tokio::spawn(surveiller(c, "INBOX".into(), ctx.clone()));
-        assert!(attendre(&recus, |v| v.iter().any(|e| matches!(e, Evenement::Etat { etat: Etat::Erreur { auth: true, .. }, .. })), 20).await);
+        assert!(
+            attendre(
+                &recus,
+                |v| v.iter().any(|e| matches!(
+                    e,
+                    Evenement::Etat {
+                        etat: Etat::Erreur { auth: true, .. },
+                        ..
+                    }
+                )),
+                20
+            )
+            .await
+        );
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let tentatives = recus.lock().unwrap().iter().filter(|e| matches!(e, Evenement::Etat { etat: Etat::Connexion, .. })).count();
-        assert_eq!(tentatives, 1, "pas de nouvelle tentative immédiate après un refus");
+        let tentatives = recus
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    Evenement::Etat {
+                        etat: Etat::Connexion,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(
+            tentatives, 1,
+            "pas de nouvelle tentative immédiate après un refus"
+        );
         ctx.annuler.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(5), t).await;
 
         // 7. Certificat non reconnu : refus.
-        let c = Compte { hote: "127.0.0.1".into(), ..compte(ModeSurveillance::Push) };
+        let c = Compte {
+            hote: "127.0.0.1".into(),
+            ..compte(ModeSurveillance::Push)
+        };
         let (ctx, _r) = contexte();
         let e = tester(&c, &ctx).await.unwrap_err();
         println!("certificat refusé comme attendu : {e:#}");

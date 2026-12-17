@@ -29,7 +29,11 @@ const MAX_MESSAGES_LIGNE: usize = 500;
 
 impl Ligne {
     pub fn texte_complet(&self) -> String {
-        if self.autres > 0 { format!("{} (+{})", self.texte, self.autres) } else { self.texte.clone() }
+        if self.autres > 0 {
+            format!("{} (+{})", self.texte, self.autres)
+        } else {
+            self.texte.clone()
+        }
     }
 }
 
@@ -41,11 +45,23 @@ pub struct Tableau {
 
 impl Tableau {
     /// Ajoute des messages reçus sur un compte. `expediteurs` est non vide et dans l'ordre d'arrivée.
-    pub fn ajouter_courrier(&mut self, c: &Compte, expediteurs: &[Expediteur], mode: ModeExpediteur, heure: &str, max: usize) {
-        let Some(dernier) = expediteurs.last() else { return };
+    pub fn ajouter_courrier(
+        &mut self,
+        c: &Compte,
+        expediteurs: &[Expediteur],
+        mode: ModeExpediteur,
+        heure: &str,
+        max: usize,
+    ) {
+        let Some(dernier) = expediteurs.last() else {
+            return;
+        };
         let nouveaux_autres = (expediteurs.len() - 1) as u32;
         let texte = dernier.affichage(mode);
-        let precedent = self.lignes.iter().position(|l| l.compte_id == c.id && !l.erreur);
+        let precedent = self
+            .lignes
+            .iter()
+            .position(|l| l.compte_id == c.id && !l.erreur);
         let (autres, mut messages) = match precedent {
             Some(i) => {
                 let ancienne = self.lignes.remove(i);
@@ -92,10 +108,17 @@ impl Tableau {
     /// Retire les messages lus (ou disparus) d'un compte. La ligne disparaît s'il n'en reste aucun,
     /// sinon elle affiche le plus récent des messages restants. Renvoie vrai si quelque chose a changé.
     pub fn retirer_lus(&mut self, compte_id: &str, cles: &[String], mode: ModeExpediteur) -> bool {
-        let Some(i) = self.lignes.iter().position(|l| l.compte_id == compte_id && !l.erreur) else { return false };
+        let Some(i) = self
+            .lignes
+            .iter()
+            .position(|l| l.compte_id == compte_id && !l.erreur)
+        else {
+            return false;
+        };
         let l = &mut self.lignes[i];
         let avant = l.messages.len();
-        l.messages.retain(|e| e.cle.as_ref().is_none_or(|k| !cles.contains(k)));
+        l.messages
+            .retain(|e| e.cle.as_ref().is_none_or(|k| !cles.contains(k)));
         if l.messages.len() == avant {
             return false;
         }
@@ -147,7 +170,8 @@ pub const TAILLE_HISTORIQUE: usize = 50;
 
 impl Historique {
     pub fn ajouter(&mut self, compte_id: &str, e: &Expediteur, heure: &str) {
-        self.elements.push_back((compte_id.to_string(), e.clone(), heure.to_string()));
+        self.elements
+            .push_back((compte_id.to_string(), e.clone(), heure.to_string()));
         while self.elements.len() > TAILLE_HISTORIQUE {
             self.elements.pop_front();
         }
@@ -192,9 +216,15 @@ pub fn dans_plage(maintenant: u32, debut: u32, fin: u32) -> bool {
 /// Phrase de l'annonce vocale.
 pub fn phrase_annonce(nom: &str, nombre: usize) -> String {
     if nombre <= 1 {
-        trs(format!("Vous avez un nouveau courrier sur {nom}."), format!("You have new mail on {nom}."))
+        trs(
+            format!("Vous avez un nouveau courrier sur {nom}."),
+            format!("You have new mail on {nom}."),
+        )
     } else {
-        trs(format!("Vous avez {nombre} nouveaux courriers sur {nom}."), format!("You have {nombre} new messages on {nom}."))
+        trs(
+            format!("Vous avez {nombre} nouveaux courriers sur {nom}."),
+            format!("You have {nombre} new messages on {nom}."),
+        )
     }
 }
 
@@ -213,16 +243,44 @@ mod tests {
     use crate::expediteur::depuis_valeur;
 
     fn compte(id: &str, nom: &str) -> Compte {
-        Compte { id: id.into(), nom: nom.into(), ..Compte::default() }
+        Compte {
+            id: id.into(),
+            nom: nom.into(),
+            ..Compte::default()
+        }
     }
 
     #[test]
     fn regroupement() {
-        let (a, b) = (compte("aaaaaaaaaaaaaaaa", "Gmail"), compte("bbbbbbbbbbbbbbbb", "Exchange"));
+        let (a, b) = (
+            compte("aaaaaaaaaaaaaaaa", "Gmail"),
+            compte("bbbbbbbbbbbbbbbb", "Exchange"),
+        );
         let mut t = Tableau::default();
-        t.ajouter_courrier(&a, &[depuis_valeur("Jean <j@x.fr>")], ModeExpediteur::Nom, "12:00", 8);
-        t.ajouter_courrier(&b, &[depuis_valeur("Paul <p@x.fr>"), depuis_valeur("Zoé <z@x.fr>")], ModeExpediteur::Nom, "12:01", 8);
-        t.ajouter_courrier(&a, &[depuis_valeur("Marie <m@x.fr>")], ModeExpediteur::Nom, "12:02", 8);
+        t.ajouter_courrier(
+            &a,
+            &[depuis_valeur("Jean <j@x.fr>")],
+            ModeExpediteur::Nom,
+            "12:00",
+            8,
+        );
+        t.ajouter_courrier(
+            &b,
+            &[
+                depuis_valeur("Paul <p@x.fr>"),
+                depuis_valeur("Zoé <z@x.fr>"),
+            ],
+            ModeExpediteur::Nom,
+            "12:01",
+            8,
+        );
+        t.ajouter_courrier(
+            &a,
+            &[depuis_valeur("Marie <m@x.fr>")],
+            ModeExpediteur::Nom,
+            "12:02",
+            8,
+        );
         assert_eq!(t.lignes.len(), 2);
         assert_eq!(t.lignes[0].texte_complet(), "Zoé (+1)");
         assert_eq!(t.lignes[1].texte_complet(), "Marie (+1)");
@@ -234,8 +292,20 @@ mod tests {
         let c = compte("g", "Gmail");
         let e = |n: &str, k: &str| Expediteur::nouveau(Some(n.into()), None).avec_cle(k.into());
         let mut t = Tableau::default();
-        t.ajouter_courrier(&c, &[e("Alice", "INBOX\u{1f}1"), e("Bruno", "INBOX\u{1f}2")], ModeExpediteur::Nom, "10:00", 5);
-        t.ajouter_courrier(&c, &[e("Chloé", "INBOX\u{1f}3")], ModeExpediteur::Nom, "10:01", 5);
+        t.ajouter_courrier(
+            &c,
+            &[e("Alice", "INBOX\u{1f}1"), e("Bruno", "INBOX\u{1f}2")],
+            ModeExpediteur::Nom,
+            "10:00",
+            5,
+        );
+        t.ajouter_courrier(
+            &c,
+            &[e("Chloé", "INBOX\u{1f}3")],
+            ModeExpediteur::Nom,
+            "10:01",
+            5,
+        );
         assert_eq!(t.lignes[0].texte_complet(), "Chloé (+2)");
         // Chloé lue dans le logiciel de messagerie : on revient au précédent.
         assert!(t.retirer_lus("g", &["INBOX\u{1f}3".into()], ModeExpediteur::Nom));
@@ -244,7 +314,11 @@ mod tests {
         assert!(!t.retirer_lus("g", &["INBOX\u{1f}9".into()], ModeExpediteur::Nom));
         assert!(!t.retirer_lus("x", &["INBOX\u{1f}1".into()], ModeExpediteur::Nom));
         // Tout est lu : la ligne disparaît.
-        assert!(t.retirer_lus("g", &["INBOX\u{1f}1".into(), "INBOX\u{1f}2".into()], ModeExpediteur::Nom));
+        assert!(t.retirer_lus(
+            "g",
+            &["INBOX\u{1f}1".into(), "INBOX\u{1f}2".into()],
+            ModeExpediteur::Nom
+        ));
         assert!(t.est_vide());
         assert!(!t.a_du_courrier());
     }
@@ -256,12 +330,24 @@ mod tests {
         t.ajouter_erreur(&a, "connexion perdue", "10:00", 8);
         t.ajouter_erreur(&a, "connexion perdue", "10:05", 8);
         assert_eq!(t.lignes.len(), 1);
-        t.ajouter_courrier(&a, &[depuis_valeur("x@y.fr")], ModeExpediteur::Nom, "10:06", 8);
+        t.ajouter_courrier(
+            &a,
+            &[depuis_valeur("x@y.fr")],
+            ModeExpediteur::Nom,
+            "10:06",
+            8,
+        );
         assert_eq!(t.lignes.len(), 1);
         assert!(!t.lignes[0].erreur);
         for i in 0..20 {
             let c = compte(&format!("{i:016x}"), "C");
-            t.ajouter_courrier(&c, &[depuis_valeur("x@y.fr")], ModeExpediteur::Nom, "10:07", 3);
+            t.ajouter_courrier(
+                &c,
+                &[depuis_valeur("x@y.fr")],
+                ModeExpediteur::Nom,
+                "10:07",
+                3,
+            );
         }
         assert_eq!(t.lignes.len(), 3);
         t.ajouter_courrier(&a, &[], ModeExpediteur::Nom, "10:08", 3);
@@ -301,7 +387,13 @@ mod tests {
     #[test]
     fn annonces() {
         crate::lang::definir(crate::lang::Langue::Fr);
-        assert_eq!(phrase_annonce("Gmail", 1), "Vous avez un nouveau courrier sur Gmail.");
-        assert_eq!(phrase_annonce("Gmail", 3), "Vous avez 3 nouveaux courriers sur Gmail.");
+        assert_eq!(
+            phrase_annonce("Gmail", 1),
+            "Vous avez un nouveau courrier sur Gmail."
+        );
+        assert_eq!(
+            phrase_annonce("Gmail", 3),
+            "Vous avez 3 nouveaux courriers sur Gmail."
+        );
     }
 }

@@ -54,7 +54,12 @@ pub enum Coin {
 }
 
 impl Coin {
-    pub const TOUS: [Coin; 4] = [Coin::BasDroite, Coin::BasGauche, Coin::HautDroite, Coin::HautGauche];
+    pub const TOUS: [Coin; 4] = [
+        Coin::BasDroite,
+        Coin::BasGauche,
+        Coin::HautDroite,
+        Coin::HautGauche,
+    ];
     pub fn libelle(self) -> &'static str {
         match self {
             Coin::BasDroite => tr("En bas à droite", "Bottom right"),
@@ -79,12 +84,22 @@ pub enum StyleAlerte {
 }
 
 impl StyleAlerte {
-    pub const TOUS: [StyleAlerte; 3] = [StyleAlerte::Coin, StyleAlerte::Flottante, StyleAlerte::Laterale];
+    pub const TOUS: [StyleAlerte; 3] = [
+        StyleAlerte::Coin,
+        StyleAlerte::Flottante,
+        StyleAlerte::Laterale,
+    ];
     pub fn libelle(self) -> &'static str {
         match self {
             StyleAlerte::Coin => tr("Carte dans un coin de l'écran", "Card in a screen corner"),
-            StyleAlerte::Flottante => tr("Fenêtre flottante (déplaçable, position mémorisée)", "Floating window (movable, position remembered)"),
-            StyleAlerte::Laterale => tr("Volet latéral discret (liseré au bord de l'écran)", "Discreet side panel (thin strip at the screen edge)"),
+            StyleAlerte::Flottante => tr(
+                "Fenêtre flottante (déplaçable, position mémorisée)",
+                "Floating window (movable, position remembered)",
+            ),
+            StyleAlerte::Laterale => tr(
+                "Volet latéral discret (liseré au bord de l'écran)",
+                "Discreet side panel (thin strip at the screen edge)",
+            ),
         }
     }
 }
@@ -133,7 +148,9 @@ impl ModeExpediteur {
             ModeExpediteur::Complet => tr("Nom et adresse complète", "Full name and address"),
             ModeExpediteur::Nom => tr("Nom seul (recommandé)", "Name only (recommended)"),
             ModeExpediteur::Initiales => tr("Initiales seulement", "Initials only"),
-            ModeExpediteur::Masque => tr("Masqué (« Nouveau message »)", "Hidden (\"New message\")"),
+            ModeExpediteur::Masque => {
+                tr("Masqué (« Nouveau message »)", "Hidden (\"New message\")")
+            }
         }
     }
     pub fn exemple(self) -> &'static str {
@@ -209,8 +226,14 @@ impl Auth {
         match self {
             Auth::MotDePasse => tr("Mot de passe d'application", "App password"),
             Auth::OauthGoogle => tr("OAuth2 Google (navigateur)", "OAuth2 Google (browser)"),
-            Auth::OauthMicrosoft => tr("OAuth2 Microsoft (navigateur)", "OAuth2 Microsoft (browser)"),
-            Auth::Windows => tr("Session Windows (Kerberos/NTLM)", "Windows session (Kerberos/NTLM)"),
+            Auth::OauthMicrosoft => tr(
+                "OAuth2 Microsoft (navigateur)",
+                "OAuth2 Microsoft (browser)",
+            ),
+            Auth::Windows => tr(
+                "Session Windows (Kerberos/NTLM)",
+                "Windows session (Kerberos/NTLM)",
+            ),
         }
     }
     pub fn est_oauth(self) -> bool {
@@ -301,12 +324,23 @@ impl Compte {
 
     /// Lettre affichée dans le point (1er caractère du nom à défaut).
     pub fn lettre_affichee(&self) -> String {
-        let src = if self.lettre.trim().is_empty() { self.nom.trim() } else { self.lettre.trim() };
-        src.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
+        let src = if self.lettre.trim().is_empty() {
+            self.nom.trim()
+        } else {
+            self.lettre.trim()
+        };
+        src.chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default()
     }
 
     pub fn nom_pour_annonce(&self) -> &str {
-        if self.nom_annonce.trim().is_empty() { self.nom.trim() } else { self.nom_annonce.trim() }
+        if self.nom_annonce.trim().is_empty() {
+            self.nom.trim()
+        } else {
+            self.nom_annonce.trim()
+        }
     }
 
     /// Intervalle de relève borné (30 s à 1 h).
@@ -334,21 +368,45 @@ impl Compte {
     pub fn valider(&self) -> Vec<String> {
         let mut e = Vec::new();
         if self.nom.trim().is_empty() {
-            e.push(tr("Le nom du compte est obligatoire.", "The account name is required.").to_string());
+            e.push(
+                tr(
+                    "Le nom du compte est obligatoire.",
+                    "The account name is required.",
+                )
+                .to_string(),
+            );
         }
         if parse_couleur(&self.couleur).is_none() {
-            e.push(tr("La couleur doit être au format #RRGGBB.", "The colour must use the #RRGGBB format.").to_string());
+            e.push(
+                tr(
+                    "La couleur doit être au format #RRGGBB.",
+                    "The colour must use the #RRGGBB format.",
+                )
+                .to_string(),
+            );
         }
         match self.protocole {
             Protocole::Imap => {
                 if !hote_valide(&self.hote) {
-                    e.push(tr("Le serveur IMAP est invalide.", "The IMAP server is invalid.").to_string());
+                    e.push(
+                        tr(
+                            "Le serveur IMAP est invalide.",
+                            "The IMAP server is invalid.",
+                        )
+                        .to_string(),
+                    );
                 }
                 if self.port == 0 {
                     e.push(tr("Le port est invalide.", "The port is invalid.").to_string());
                 }
                 if self.utilisateur.trim().is_empty() {
-                    e.push(tr("L'identifiant est obligatoire.", "The user name is required.").to_string());
+                    e.push(
+                        tr(
+                            "L'identifiant est obligatoire.",
+                            "The user name is required.",
+                        )
+                        .to_string(),
+                    );
                 }
                 if self.auth == Auth::Windows {
                     e.push(
@@ -370,7 +428,13 @@ impl Compte {
                 }
                 for d in &self.dossiers {
                     if d.contains(['"', '\r', '\n', '\\']) {
-                        e.push(tr("Un nom de dossier contient un caractère interdit.", "A folder name contains a forbidden character.").to_string());
+                        e.push(
+                            tr(
+                                "Un nom de dossier contient un caractère interdit.",
+                                "A folder name contains a forbidden character.",
+                            )
+                            .to_string(),
+                        );
                         break;
                     }
                 }
@@ -387,10 +451,22 @@ impl Compte {
                     );
                 }
                 if self.auth.est_oauth() {
-                    e.push(tr("OAuth2 n'est pas proposé pour Exchange sur site.", "OAuth2 is not offered for on-premises Exchange.").to_string());
+                    e.push(
+                        tr(
+                            "OAuth2 n'est pas proposé pour Exchange sur site.",
+                            "OAuth2 is not offered for on-premises Exchange.",
+                        )
+                        .to_string(),
+                    );
                 }
                 if self.auth == Auth::MotDePasse && self.utilisateur.trim().is_empty() {
-                    e.push(tr("L'identifiant est obligatoire (DOMAINE\\compte ou adresse).", "The user name is required (DOMAIN\\user or address).").to_string());
+                    e.push(
+                        tr(
+                            "L'identifiant est obligatoire (DOMAINE\\compte ou adresse).",
+                            "The user name is required (DOMAIN\\user or address).",
+                        )
+                        .to_string(),
+                    );
                 }
             }
         }
@@ -461,7 +537,11 @@ pub struct Son {
 
 impl Default for Son {
     fn default() -> Self {
-        Son { annonce_vocale: false, carillon: true, volume: 80 }
+        Son {
+            annonce_vocale: false,
+            carillon: true,
+            volume: 80,
+        }
     }
 }
 
@@ -477,7 +557,12 @@ pub struct Silence {
 
 impl Default for Silence {
     fn default() -> Self {
-        Silence { plein_ecran: true, plage_active: false, debut: "20:00".into(), fin: "07:30".into() }
+        Silence {
+            plein_ecran: true,
+            plage_active: false,
+            debut: "20:00".into(),
+            fin: "07:30".into(),
+        }
     }
 }
 
@@ -493,7 +578,13 @@ pub struct General {
 
 impl Default for General {
     fn default() -> Self {
-        General { demarrage_windows: true, proxy: ModeProxy::Aucun, proxy_hote: String::new(), proxy_port: 8080, journal: true }
+        General {
+            demarrage_windows: true,
+            proxy: ModeProxy::Aucun,
+            proxy_hote: String::new(),
+            proxy_port: 8080,
+            journal: true,
+        }
     }
 }
 
@@ -523,7 +614,10 @@ impl Config {
                 match toml::from_str::<Config>(txt) {
                     Ok(mut c) => {
                         c.normaliser();
-                        Chargement { config: c, avertissement: None }
+                        Chargement {
+                            config: c,
+                            avertissement: None,
+                        }
                     }
                     Err(e) => {
                         // On garde une copie du fichier illisible au lieu de l'écraser.
@@ -533,7 +627,10 @@ impl Config {
                             config: Config::default(),
                             avertissement: Some(format!(
                                 "{} {} ({})",
-                                tr("Configuration illisible, valeurs par défaut utilisées. Copie :", "Unreadable configuration, defaults used. Copy:"),
+                                tr(
+                                    "Configuration illisible, valeurs par défaut utilisées. Copie :",
+                                    "Unreadable configuration, defaults used. Copy:"
+                                ),
                                 copie.display(),
                                 e.message()
                             )),
@@ -541,10 +638,19 @@ impl Config {
                     }
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Chargement { config: Config::default(), avertissement: None },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Chargement {
+                config: Config::default(),
+                avertissement: None,
+            },
             Err(e) => Chargement {
                 config: Config::default(),
-                avertissement: Some(format!("{} {e}", tr("Lecture de la configuration impossible :", "Cannot read the configuration:"))),
+                avertissement: Some(format!(
+                    "{} {e}",
+                    tr(
+                        "Lecture de la configuration impossible :",
+                        "Cannot read the configuration:"
+                    )
+                )),
             },
         }
     }
@@ -568,7 +674,8 @@ impl Config {
 
     /// Lit une configuration exportée (import).
     pub fn depuis_toml(txt: &str) -> Result<Config, String> {
-        let mut c: Config = toml::from_str(txt.trim_start_matches('\u{feff}')).map_err(|e| e.message().to_string())?;
+        let mut c: Config = toml::from_str(txt.trim_start_matches('\u{feff}'))
+            .map_err(|e| e.message().to_string())?;
         c.normaliser();
         Ok(c)
     }
@@ -582,7 +689,11 @@ impl Config {
         a.ecran = a.ecran.min(8);
         a.lateral_position = a.lateral_position.clamp(5, 95);
         a.lateral_delai_ms = a.lateral_delai_ms.min(3000);
-        a.zoom = if a.zoom == 0 { 100 } else { a.zoom.clamp(80, 250) };
+        a.zoom = if a.zoom == 0 {
+            100
+        } else {
+            a.zoom.clamp(80, 250)
+        };
         self.son.volume = self.son.volume.min(100);
         if self.general.proxy_port == 0 {
             self.general.proxy_port = 8080;
@@ -640,7 +751,10 @@ pub fn couleur_hex(rgb: [u8; 3]) -> String {
 
 fn hote_valide(h: &str) -> bool {
     let h = h.trim();
-    !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':')
+    !h.is_empty()
+        && h.len() <= 253
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':')
 }
 
 // ---------------------------------------------------------------------------
@@ -809,7 +923,10 @@ pub const FOURNISSEURS: &[Fournisseur] = &[
 ];
 
 pub fn fournisseur(cle: &str) -> &'static Fournisseur {
-    FOURNISSEURS.iter().find(|f| f.cle == cle).unwrap_or(&FOURNISSEURS[FOURNISSEURS.len() - 1])
+    FOURNISSEURS
+        .iter()
+        .find(|f| f.cle == cle)
+        .unwrap_or(&FOURNISSEURS[FOURNISSEURS.len() - 1])
 }
 
 impl Fournisseur {
@@ -819,7 +936,11 @@ impl Fournisseur {
 
     /// Nouveau compte prérempli pour ce fournisseur.
     pub fn nouveau_compte(&self) -> Compte {
-        let nom = if self.cle == "imap" || self.cle == "tuta" { String::new() } else { self.nom.split(" (").next().unwrap_or(self.nom).to_string() };
+        let nom = if self.cle == "imap" || self.cle == "tuta" {
+            String::new()
+        } else {
+            self.nom.split(" (").next().unwrap_or(self.nom).to_string()
+        };
         Compte {
             nom: nom.clone(),
             fournisseur: self.cle.into(),
@@ -830,8 +951,16 @@ impl Fournisseur {
             couleur: self.couleur.into(),
             ouvrir: self.webmail.into(),
             nom_annonce: nom,
-            mode: if self.protocole == Protocole::Ews { ModeSurveillance::Releve } else { ModeSurveillance::Push },
-            intervalle_s: if self.protocole == Protocole::Ews { 60 } else { 120 },
+            mode: if self.protocole == Protocole::Ews {
+                ModeSurveillance::Releve
+            } else {
+                ModeSurveillance::Push
+            },
+            intervalle_s: if self.protocole == Protocole::Ews {
+                60
+            } else {
+                120
+            },
             ..Compte::default()
         }
     }
@@ -863,24 +992,39 @@ mod tests {
 
     #[test]
     fn toml_partiel_et_bom() {
-        let c = Config::depuis_toml("\u{feff}langue = \"en\"\n[affichage]\nduree_s = 1\nopacite = 10\n").unwrap();
+        let c = Config::depuis_toml(
+            "\u{feff}langue = \"en\"\n[affichage]\nduree_s = 1\nopacite = 10\n",
+        )
+        .unwrap();
         assert_eq!(c.langue, Langue::En);
         assert_eq!(c.affichage.duree_s, 3);
         assert_eq!(c.affichage.opacite, 60);
         assert_eq!(c.affichage.max_lignes, 8);
         assert_eq!(c.affichage.style, StyleAlerte::Coin);
-        let c = Config::depuis_toml("[affichage]\nstyle = \"laterale\"\nlateral_delai_ms = 99999\nflottante_x = -1200\n").unwrap();
+        let c = Config::depuis_toml(
+            "[affichage]\nstyle = \"laterale\"\nlateral_delai_ms = 99999\nflottante_x = -1200\n",
+        )
+        .unwrap();
         assert_eq!(c.affichage.style, StyleAlerte::Laterale);
         assert_eq!(c.affichage.lateral_delai_ms, 3000);
         assert_eq!(c.affichage.flottante_x, Some(-1200));
         assert_eq!(c.affichage.zoom, 100);
-        assert_eq!(Config::depuis_toml("[affichage]\nzoom = 900\n").unwrap().affichage.zoom, 250);
+        assert_eq!(
+            Config::depuis_toml("[affichage]\nzoom = 900\n")
+                .unwrap()
+                .affichage
+                .zoom,
+            250
+        );
     }
 
     #[test]
     fn ids_corriges() {
         let mut c = Config::default();
-        let a = Compte { id: "bad id".into(), ..Compte::default() };
+        let a = Compte {
+            id: "bad id".into(),
+            ..Compte::default()
+        };
         let b = a.clone();
         c.comptes = vec![a, b];
         c.normaliser();
@@ -906,7 +1050,11 @@ mod tests {
 
     #[test]
     fn dossiers_et_lettre() {
-        let mut c = Compte { nom: "gmail perso".into(), dossiers: vec![" ".into(), "INBOX".into(), "INBOX".into()], ..Compte::default() };
+        let mut c = Compte {
+            nom: "gmail perso".into(),
+            dossiers: vec![" ".into(), "INBOX".into(), "INBOX".into()],
+            ..Compte::default()
+        };
         assert_eq!(c.dossiers_effectifs(), vec!["INBOX".to_string()]);
         assert_eq!(c.lettre_affichee(), "G");
         c.lettre = "x".into();

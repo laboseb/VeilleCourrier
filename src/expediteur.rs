@@ -33,7 +33,11 @@ impl Expediteur {
             (Some(n), Some(a)) if n.eq_ignore_ascii_case(a) => None,
             _ => nom,
         };
-        Expediteur { nom, adresse, cle: None }
+        Expediteur {
+            nom,
+            adresse,
+            cle: None,
+        }
     }
 
     /// Texte à afficher selon le mode de confidentialité choisi.
@@ -73,7 +77,11 @@ impl Expediteur {
         }
         let adr = self.adresse.as_deref().unwrap_or("").to_lowercase();
         if let Some(dom) = m.strip_prefix('@') {
-            return !dom.is_empty() && adr.rsplit('@').next().is_some_and(|d| d == dom || d.ends_with(&format!(".{dom}")));
+            return !dom.is_empty()
+                && adr
+                    .rsplit('@')
+                    .next()
+                    .is_some_and(|d| d == dom || d.ends_with(&format!(".{dom}")));
         }
         if m.contains('@') {
             return adr == m;
@@ -84,7 +92,12 @@ impl Expediteur {
 }
 
 /// Applique les listes « ignorer » et « importants » d'un compte.
-pub fn filtrer(liste: Vec<Expediteur>, ignores: &[String], vip: &[String], vip_seulement: bool) -> Vec<Expediteur> {
+pub fn filtrer(
+    liste: Vec<Expediteur>,
+    ignores: &[String],
+    vip: &[String],
+    vip_seulement: bool,
+) -> Vec<Expediteur> {
     liste
         .into_iter()
         .filter(|e| !ignores.iter().any(|m| e.correspond(m)))
@@ -96,7 +109,11 @@ pub fn filtrer(liste: Vec<Expediteur>, ignores: &[String], vip: &[String], vip_s
 pub fn depuis_entetes(brut: &[u8]) -> Expediteur {
     let texte = decoder_octets(brut);
     // Dépliage des lignes (RFC 5322 §2.2.3).
-    let deplie = texte.replace("\r\n ", " ").replace("\r\n\t", " ").replace("\n ", " ").replace("\n\t", " ");
+    let deplie = texte
+        .replace("\r\n ", " ")
+        .replace("\r\n\t", " ")
+        .replace("\n ", " ")
+        .replace("\n\t", " ");
     for ligne in deplie.lines() {
         if let Some((nom, valeur)) = ligne.split_once(':')
             && nom.trim().eq_ignore_ascii_case("from")
@@ -227,14 +244,17 @@ fn decoder_un_mot(s: &str) -> Option<(String, usize)> {
     let octets = match enc {
         "B" | "b" => base64::engine::general_purpose::STANDARD
             .decode(texte.trim_end_matches('='))
-            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(texte.trim_end_matches('=')))
+            .or_else(|_| {
+                base64::engine::general_purpose::STANDARD_NO_PAD.decode(texte.trim_end_matches('='))
+            })
             .ok()?,
         "Q" | "q" => decoder_q(texte),
         _ => return None,
     };
     // « utf-8*fr » : la langue après * est ignorée (RFC 2231).
     let nom_charset = charset.split('*').next().unwrap_or(charset);
-    let encodage = encoding_rs::Encoding::for_label(nom_charset.as_bytes()).unwrap_or(encoding_rs::UTF_8);
+    let encodage =
+        encoding_rs::Encoding::for_label(nom_charset.as_bytes()).unwrap_or(encoding_rs::UTF_8);
     let (txt, _, _) = encodage.decode(&octets);
     let longueur = 2 + q1 + 1 + q2 + 1 + fin + 2;
     Some((txt.into_owned(), longueur))
@@ -248,7 +268,9 @@ fn decoder_q(t: &str) -> Vec<u8> {
         match b[i] {
             b'_' => v.push(b' '),
             b'=' if i + 2 < b.len() => {
-                let h = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                let h = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
                 match h {
                     Some(x) => {
                         v.push(x);
@@ -266,7 +288,10 @@ fn decoder_q(t: &str) -> Vec<u8> {
 
 /// Retire les caractères de contrôle et les espaces superflus.
 fn nettoyer(s: &str) -> String {
-    let filtre: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let filtre: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     filtre.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -321,8 +346,14 @@ mod tests {
 
     #[test]
     fn mots_encodes() {
-        assert_eq!(decoder_mots("=?UTF-8?B?U8OpYmFzdGllbg==?= Durand"), "Sébastien Durand");
-        assert_eq!(decoder_mots("=?ISO-8859-1?Q?Fran=E7ois_Martin?="), "François Martin");
+        assert_eq!(
+            decoder_mots("=?UTF-8?B?U8OpYmFzdGllbg==?= Durand"),
+            "Sébastien Durand"
+        );
+        assert_eq!(
+            decoder_mots("=?ISO-8859-1?Q?Fran=E7ois_Martin?="),
+            "François Martin"
+        );
         assert_eq!(decoder_mots("=?utf-8?q?a?= =?utf-8?q?b?="), "ab");
         assert_eq!(decoder_mots("=?utf-8?q?fin=3?="), "fin=3");
         assert_eq!(decoder_mots("pas =? encodé"), "pas =? encodé");
@@ -344,16 +375,27 @@ mod tests {
     #[test]
     fn modes_affichage() {
         let e = depuis_valeur("Jean-Pierre Dupont <jp@x.fr>");
-        assert_eq!(e.affichage(ModeExpediteur::Complet), "Jean-Pierre Dupont <jp@x.fr>");
+        assert_eq!(
+            e.affichage(ModeExpediteur::Complet),
+            "Jean-Pierre Dupont <jp@x.fr>"
+        );
         assert_eq!(e.affichage(ModeExpediteur::Nom), "Jean-Pierre Dupont");
         assert_eq!(e.affichage(ModeExpediteur::Initiales), "J. P. D.");
         let a = depuis_valeur("n.martin@x.fr");
         assert_eq!(a.affichage(ModeExpediteur::Nom), "n.martin@…");
         assert_eq!(a.affichage(ModeExpediteur::Initiales), "N. M.");
         let long = depuis_valeur(&format!("{} <a@b.fr>", "x".repeat(100)));
-        assert_eq!(long.affichage(ModeExpediteur::Nom).chars().count(), LONGUEUR_MAX);
+        assert_eq!(
+            long.affichage(ModeExpediteur::Nom).chars().count(),
+            LONGUEUR_MAX
+        );
         let ctrl = depuis_valeur("Evil\u{7}\u{1b}[31m Name <a@b.fr>");
-        assert!(!ctrl.affichage(ModeExpediteur::Nom).chars().any(|c| c.is_control()));
+        assert!(
+            !ctrl
+                .affichage(ModeExpediteur::Nom)
+                .chars()
+                .any(|c| c.is_control())
+        );
     }
 
     #[test]
@@ -365,9 +407,19 @@ mod tests {
         ];
         let f = filtrer(l.clone(), &["@exemple.com".into()], &[], false);
         assert_eq!(f.len(), 2);
-        let f = filtrer(l.clone(), &[], &["@societe-exemple.fr".into(), "ami".into()], true);
+        let f = filtrer(
+            l.clone(),
+            &[],
+            &["@societe-exemple.fr".into(), "ami".into()],
+            true,
+        );
         assert_eq!(f.len(), 2);
-        let f = filtrer(l, &["news@pub.exemple.com".into()], &["chef@societe-exemple.fr".into()], true);
+        let f = filtrer(
+            l,
+            &["news@pub.exemple.com".into()],
+            &["chef@societe-exemple.fr".into()],
+            true,
+        );
         assert_eq!(f.len(), 1);
     }
 }

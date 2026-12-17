@@ -23,7 +23,10 @@ pub struct Element {
 }
 
 fn echapper(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Requête SOAP FindItem. `depuis` : seuls les éléments reçus à partir de cette date.
@@ -71,7 +74,9 @@ pub fn analyser_reponse(xml: &[u8]) -> Result<Vec<Element>> {
     let mut tampon = Vec::new();
 
     loop {
-        let ev = lecteur.read_event_into(&mut tampon).map_err(|e| anyhow!("réponse EWS illisible : {e}"))?;
+        let ev = lecteur
+            .read_event_into(&mut tampon)
+            .map_err(|e| anyhow!("réponse EWS illisible : {e}"))?;
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let ouvrant = matches!(ev, Event::Start(_));
@@ -85,7 +90,13 @@ pub fn analyser_reponse(xml: &[u8]) -> Result<Vec<Element>> {
                 }
                 // Tout élément enfant direct de <Items> est un message (Message, MeetingRequest...).
                 if ouvrant && pile.last().is_some_and(|p| p == "Items") {
-                    courant = Some(Element { id: String::new(), recu: None, nom: None, adresse: None, lu: false });
+                    courant = Some(Element {
+                        id: String::new(),
+                        recu: None,
+                        nom: None,
+                        adresse: None,
+                        lu: false,
+                    });
                 }
                 if nom == "ItemId"
                     && let Some(c) = courant.as_mut()
@@ -105,7 +116,9 @@ pub fn analyser_reponse(xml: &[u8]) -> Result<Vec<Element>> {
             Event::GeneralRef(r) => {
                 if let Ok(Some(c)) = r.resolve_char_ref() {
                     texte.push(c);
-                } else if let Some(v) = quick_xml::escape::resolve_predefined_entity(&r.xml10_content()) {
+                } else if let Some(v) =
+                    quick_xml::escape::resolve_predefined_entity(&r.xml10_content())
+                {
                     texte.push_str(v);
                 }
             }
@@ -120,7 +133,9 @@ pub fn analyser_reponse(xml: &[u8]) -> Result<Vec<Element>> {
                     (_, _, "faultstring") => faute = Some(valeur),
                     (_, _, "DateTimeReceived") => {
                         if let Some(c) = courant.as_mut() {
-                            c.recu = DateTime::parse_from_rfc3339(&valeur).ok().map(|d| d.with_timezone(&Utc));
+                            c.recu = DateTime::parse_from_rfc3339(&valeur)
+                                .ok()
+                                .map(|d| d.with_timezone(&Utc));
                         }
                     }
                     (_, _, "IsRead") if pile.len() >= 2 && pile[n - 2] != "Mailbox" => {
@@ -159,14 +174,20 @@ pub fn analyser_reponse(xml: &[u8]) -> Result<Vec<Element>> {
     }
     match classe.as_deref() {
         Some("Success") | Some("Warning") => Ok(elements),
-        Some(_) => bail!("erreur EWS : {}", message_erreur.unwrap_or_else(|| "réponse en échec".into())),
+        Some(_) => bail!(
+            "erreur EWS : {}",
+            message_erreur.unwrap_or_else(|| "réponse en échec".into())
+        ),
         None => bail!("réponse EWS inattendue (est-ce bien l'URL /EWS/Exchange.asmx ?)"),
     }
 }
 
 /// Requête SOAP GetItem : état « lu » des messages déjà signalés (ni objet, ni contenu).
 pub fn requete_get_item(ids: &[String]) -> String {
-    let liste: String = ids.iter().map(|i| format!("<t:ItemId Id=\"{}\"/>", echapper(i))).collect();
+    let liste: String = ids
+        .iter()
+        .map(|i| format!("<t:ItemId Id=\"{}\"/>", echapper(i)))
+        .collect();
     format!(
         concat!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
@@ -196,7 +217,9 @@ pub fn analyser_get_item(xml: &[u8]) -> Result<Vec<bool>> {
     let mut lu = false;
     let mut faute: Option<String> = None;
     loop {
-        let ev = lecteur.read_event_into(&mut tampon).map_err(|e| anyhow!("réponse EWS illisible : {e}"))?;
+        let ev = lecteur
+            .read_event_into(&mut tampon)
+            .map_err(|e| anyhow!("réponse EWS illisible : {e}"))?;
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 if e.local_name().as_ref() == "GetItemResponseMessage" {
@@ -215,7 +238,9 @@ pub fn analyser_get_item(xml: &[u8]) -> Result<Vec<bool>> {
                 match e.local_name().as_ref() {
                     "IsRead" => lu = texte.trim().eq_ignore_ascii_case("true"),
                     "faultstring" => faute = Some(texte.trim().to_string()),
-                    "GetItemResponseMessage" => resultats.push(classe.as_deref() != Some("Success") || lu),
+                    "GetItemResponseMessage" => {
+                        resultats.push(classe.as_deref() != Some("Success") || lu)
+                    }
                     _ => {}
                 }
                 texte.clear();
@@ -242,14 +267,26 @@ impl Suivi {
     /// Premier passage : mémorise l'existant sans alerter.
     pub fn initialiser(&mut self, elements: &[Element], maintenant: DateTime<Utc>) {
         self.vus = elements.iter().map(|e| e.id.clone()).collect();
-        self.depuis = elements.iter().filter_map(|e| e.recu).max().or(Some(maintenant - chrono::Duration::minutes(5)));
+        self.depuis = elements
+            .iter()
+            .filter_map(|e| e.recu)
+            .max()
+            .or(Some(maintenant - chrono::Duration::minutes(5)));
     }
 
     /// Passages suivants : renvoie les nouveaux éléments (du plus ancien au plus récent).
     pub fn integrer(&mut self, elements: Vec<Element>) -> Vec<Element> {
-        let lus_deja: Vec<String> = elements.iter().filter(|e| !self.vus.contains(&e.id) && e.lu).map(|e| e.id.clone()).collect();
+        let lus_deja: Vec<String> = elements
+            .iter()
+            .filter(|e| !self.vus.contains(&e.id) && e.lu)
+            .map(|e| e.id.clone())
+            .collect();
         // Un message déjà lu (sur un autre appareil) avant d'avoir été vu ici ne donne pas d'alerte.
-        let mut nouveaux: Vec<Element> = elements.iter().filter(|e| !self.vus.contains(&e.id) && !e.lu).cloned().collect();
+        let mut nouveaux: Vec<Element> = elements
+            .iter()
+            .filter(|e| !self.vus.contains(&e.id) && !e.lu)
+            .cloned()
+            .collect();
         nouveaux.sort_by_key(|e| e.recu);
         if let Some(max) = elements.iter().filter_map(|e| e.recu).max()
             && self.depuis.is_none_or(|d| max > d)
@@ -258,7 +295,11 @@ impl Suivi {
         }
         // On ne garde que les identifiants encore dans la fenêtre interrogée.
         let depuis = self.depuis;
-        self.vus = elements.into_iter().filter(|e| e.recu.is_none() || e.recu >= depuis).map(|e| e.id).collect();
+        self.vus = elements
+            .into_iter()
+            .filter(|e| e.recu.is_none() || e.recu >= depuis)
+            .map(|e| e.id)
+            .collect();
         for n in &nouveaux {
             self.vus.insert(n.id.clone());
         }
@@ -281,13 +322,21 @@ fn auth_http(c: &Compte) -> Result<AuthHttp> {
 }
 
 /// Un appel FindItem (bloquant, à exécuter hors du moteur asynchrone).
-pub fn interroger(c: &Compte, general: &General, depuis: Option<DateTime<Utc>>, max: u32) -> Result<Vec<Element>> {
+pub fn interroger(
+    c: &Compte,
+    general: &General,
+    depuis: Option<DateTime<Utc>>,
+    max: u32,
+) -> Result<Vec<Element>> {
     let auth = auth_http(c)?;
     let corps = requete_find_item(depuis, max);
     let r = crate::http::requete(
         "POST",
         c.ews_url.trim(),
-        &[("Content-Type", "text/xml; charset=utf-8"), ("Accept", "text/xml")],
+        &[
+            ("Content-Type", "text/xml; charset=utf-8"),
+            ("Accept", "text/xml"),
+        ],
         corps.as_bytes(),
         &auth,
         general,
@@ -296,7 +345,9 @@ pub fn interroger(c: &Compte, general: &General, depuis: Option<DateTime<Utc>>, 
     match r.statut {
         200 => analyser_reponse(&r.corps),
         401 | 403 => Err(ErreurAuth(format!("accès EWS refusé (HTTP {})", r.statut)).into()),
-        500 => analyser_reponse(&r.corps).and_then(|_| Err(anyhow!("erreur serveur EWS (HTTP 500)"))),
+        500 => {
+            analyser_reponse(&r.corps).and_then(|_| Err(anyhow!("erreur serveur EWS (HTTP 500)")))
+        }
         s => bail!("réponse HTTP {s} du serveur EWS"),
     }
 }
@@ -311,7 +362,10 @@ pub fn verifier_lus(c: &Compte, general: &General, ids: &[String]) -> Result<Vec
     let r = crate::http::requete(
         "POST",
         c.ews_url.trim(),
-        &[("Content-Type", "text/xml; charset=utf-8"), ("Accept", "text/xml")],
+        &[
+            ("Content-Type", "text/xml; charset=utf-8"),
+            ("Accept", "text/xml"),
+        ],
         corps.as_bytes(),
         &auth,
         general,
@@ -324,22 +378,40 @@ pub fn verifier_lus(c: &Compte, general: &General, ids: &[String]) -> Result<Vec
             if etats.len() != ids.len() {
                 return Ok(Vec::new());
             }
-            Ok(ids.iter().zip(etats).filter(|(_, lu)| *lu).map(|(i, _)| i.clone()).collect())
+            Ok(ids
+                .iter()
+                .zip(etats)
+                .filter(|(_, lu)| *lu)
+                .map(|(i, _)| i.clone())
+                .collect())
         }
         401 | 403 => Err(ErreurAuth(format!("accès EWS refusé (HTTP {})", r.statut)).into()),
         s => bail!("réponse HTTP {s} du serveur EWS"),
     }
 }
 
-async fn interroger_async(c: &Compte, general: &General, depuis: Option<DateTime<Utc>>, max: u32) -> Result<Vec<Element>> {
+async fn interroger_async(
+    c: &Compte,
+    general: &General,
+    depuis: Option<DateTime<Utc>>,
+    max: u32,
+) -> Result<Vec<Element>> {
     let (c2, g2) = (c.clone(), general.clone());
-    tokio::task::spawn_blocking(move || interroger(&c2, &g2, depuis, max)).await.map_err(|e| anyhow!("{e}"))?
+    tokio::task::spawn_blocking(move || interroger(&c2, &g2, depuis, max))
+        .await
+        .map_err(|e| anyhow!("{e}"))?
 }
 
 /// Au plus autant de messages signalés suivis (les plus récents).
 const MAX_SIGNALES: usize = 200;
 
-async fn session(c: &Compte, cle: &str, ctx: &Contexte, memoire: &std::sync::Mutex<Option<Suivi>>, signales: &std::sync::Mutex<Vec<String>>) -> Result<()> {
+async fn session(
+    c: &Compte,
+    cle: &str,
+    ctx: &Contexte,
+    memoire: &std::sync::Mutex<Option<Suivi>>,
+    signales: &std::sync::Mutex<Vec<String>>,
+) -> Result<()> {
     let deja = memoire.lock().map(|g| g.is_some()).unwrap_or(false);
     if !deja {
         let base = interroger_async(c, &ctx.general, None, 50).await?;
@@ -350,9 +422,15 @@ async fn session(c: &Compte, cle: &str, ctx: &Contexte, memoire: &std::sync::Mut
         }
     }
     ctx.etat(cle, &c.id, Etat::Connecte);
-    crate::journal::info(&format!("{cle} : connecté (EWS, relève toutes les {} s)", c.intervalle()));
+    crate::journal::info(&format!(
+        "{cle} : connecté (EWS, relève toutes les {} s)",
+        c.intervalle()
+    ));
     loop {
-        let depuis = memoire.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.depuis));
+        let depuis = memoire
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|s| s.depuis));
         let liste = interroger_async(c, &ctx.general, depuis, 100).await?;
         let nouveaux = match memoire.lock() {
             Ok(mut g) => g.as_mut().map(|s| s.integrer(liste)).unwrap_or_default(),
@@ -362,12 +440,17 @@ async fn session(c: &Compte, cle: &str, ctx: &Contexte, memoire: &std::sync::Mut
         let ids: Vec<String> = signales.lock().map(|g| g.clone()).unwrap_or_default();
         if !ids.is_empty() {
             let (c2, g2) = (c.clone(), ctx.general.clone());
-            let lus = tokio::task::spawn_blocking(move || verifier_lus(&c2, &g2, &ids)).await.map_err(|e| anyhow!("{e}"))??;
+            let lus = tokio::task::spawn_blocking(move || verifier_lus(&c2, &g2, &ids))
+                .await
+                .map_err(|e| anyhow!("{e}"))??;
             if !lus.is_empty() {
                 if let Ok(mut g) = signales.lock() {
                     g.retain(|i| !lus.contains(i));
                 }
-                ctx.emettre(Evenement::Lus { compte_id: c.id.clone(), cles: lus });
+                ctx.emettre(Evenement::Lus {
+                    compte_id: c.id.clone(),
+                    cles: lus,
+                });
             }
         }
         if !nouveaux.is_empty() {
@@ -378,11 +461,20 @@ async fn session(c: &Compte, cle: &str, ctx: &Contexte, memoire: &std::sync::Mut
                     g.drain(..trop);
                 }
             }
-            let exp = nouveaux.into_iter().map(|e| Expediteur::nouveau(e.nom, e.adresse).avec_cle(e.id)).collect();
-            ctx.emettre(Evenement::Courrier { compte_id: c.id.clone(), expediteurs: exp });
+            let exp = nouveaux
+                .into_iter()
+                .map(|e| Expediteur::nouveau(e.nom, e.adresse).avec_cle(e.id))
+                .collect();
+            ctx.emettre(Evenement::Courrier {
+                compte_id: c.id.clone(),
+                expediteurs: exp,
+            });
         }
         ctx.etat(cle, &c.id, Etat::Connecte);
-        if !ctx.patienter(Duration::from_secs(c.intervalle() as u64)).await {
+        if !ctx
+            .patienter(Duration::from_secs(c.intervalle() as u64))
+            .await
+        {
             return Ok(());
         }
     }
@@ -393,15 +485,24 @@ pub async fn surveiller(c: Compte, ctx: Contexte) {
     let memoire = std::sync::Mutex::new(None::<Suivi>);
     let signales = std::sync::Mutex::new(Vec::<String>::new());
     let ctx2 = ctx.clone();
-    crate::superviseur::boucle(cle.clone(), c.id.clone(), ctx2, || session(&c, &cle, &ctx, &memoire, &signales)).await;
+    crate::superviseur::boucle(cle.clone(), c.id.clone(), ctx2, || {
+        session(&c, &cle, &ctx, &memoire, &signales)
+    })
+    .await;
 }
 
 /// Test ponctuel (bouton « Tester »).
 pub fn tester(c: &Compte, general: &General) -> Result<String> {
     let l = interroger(c, general, None, 5)?;
     Ok(crate::lang::trs(
-        format!("Boîte de réception accessible ({} message(s) récent(s) lus pour le test).", l.len()),
-        format!("Inbox reachable ({} recent message(s) read for the test).", l.len()),
+        format!(
+            "Boîte de réception accessible ({} message(s) récent(s) lus pour le test).",
+            l.len()
+        ),
+        format!(
+            "Inbox reachable ({} recent message(s) read for the test).",
+            l.len()
+        ),
     ))
 }
 
@@ -437,14 +538,21 @@ mod tests {
     #[test]
     fn erreurs() {
         let ko = r#"<Envelope><Body><FindItemResponseMessage ResponseClass="Error"><MessageText>Accès refusé</MessageText></FindItemResponseMessage></Body></Envelope>"#;
-        assert!(analyser_reponse(ko.as_bytes()).unwrap_err().to_string().contains("Accès refusé"));
+        assert!(
+            analyser_reponse(ko.as_bytes())
+                .unwrap_err()
+                .to_string()
+                .contains("Accès refusé")
+        );
         assert!(analyser_reponse(b"<html><body>login</body></html>").is_err());
         assert!(analyser_reponse(b"pas du xml <").is_err());
     }
 
     #[test]
     fn requete() {
-        let d = DateTime::parse_from_rfc3339("2026-12-13T10:00:00Z").unwrap().with_timezone(&Utc);
+        let d = DateTime::parse_from_rfc3339("2026-12-13T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         let r = requete_find_item(Some(d), 50);
         assert!(r.contains("Value=\"2026-12-13T10:00:00Z\""));
         assert!(r.contains("MaxEntriesReturned=\"50\""));
@@ -461,13 +569,32 @@ mod tests {
             lu: false,
         };
         let mut s = Suivi::default();
-        s.initialiser(&[el("a", "2026-12-13T10:00:00Z"), el("b", "2026-12-13T09:00:00Z")], Utc::now());
+        s.initialiser(
+            &[
+                el("a", "2026-12-13T10:00:00Z"),
+                el("b", "2026-12-13T09:00:00Z"),
+            ],
+            Utc::now(),
+        );
         // même seconde que « a » mais nouvel élément
-        let n = s.integrer(vec![el("a", "2026-12-13T10:00:00Z"), el("c", "2026-12-13T10:00:00Z")]);
-        assert_eq!(n.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["c"]);
-        let n = s.integrer(vec![el("a", "2026-12-13T10:00:00Z"), el("c", "2026-12-13T10:00:00Z")]);
+        let n = s.integrer(vec![
+            el("a", "2026-12-13T10:00:00Z"),
+            el("c", "2026-12-13T10:00:00Z"),
+        ]);
+        assert_eq!(
+            n.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec!["c"]
+        );
+        let n = s.integrer(vec![
+            el("a", "2026-12-13T10:00:00Z"),
+            el("c", "2026-12-13T10:00:00Z"),
+        ]);
         assert!(n.is_empty());
-        let n = s.integrer(vec![el("d", "2026-12-13T10:01:00Z"), el("a", "2026-12-13T10:00:00Z"), el("c", "2026-12-13T10:00:00Z")]);
+        let n = s.integrer(vec![
+            el("d", "2026-12-13T10:01:00Z"),
+            el("a", "2026-12-13T10:00:00Z"),
+            el("c", "2026-12-13T10:00:00Z"),
+        ]);
         assert_eq!(n.len(), 1);
         assert_eq!(s.vus.len(), 1);
         let n = s.integrer(vec![el("d", "2026-12-13T10:01:00Z")]);
@@ -490,7 +617,15 @@ mod tests {
 <m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="2"/><t:IsRead>true</t:IsRead></t:Message></m:Items></m:GetItemResponseMessage>
 <m:GetItemResponseMessage ResponseClass="Error"><m:MessageText>The specified object was not found in the store.</m:MessageText><m:ResponseCode>ErrorItemNotFound</m:ResponseCode><m:Items/></m:GetItemResponseMessage>
 </m:ResponseMessages></m:GetItemResponse></s:Body></s:Envelope>"#;
-        assert_eq!(analyser_get_item(rep.as_bytes()).unwrap(), vec![false, true, true]);
-        assert!(analyser_get_item(b"<Envelope><Body><Fault><faultstring>non</faultstring></Fault></Body></Envelope>").is_err());
+        assert_eq!(
+            analyser_get_item(rep.as_bytes()).unwrap(),
+            vec![false, true, true]
+        );
+        assert!(
+            analyser_get_item(
+                b"<Envelope><Body><Fault><faultstring>non</faultstring></Fault></Body></Envelope>"
+            )
+            .is_err()
+        );
     }
 }

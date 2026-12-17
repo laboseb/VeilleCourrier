@@ -122,7 +122,15 @@ mod tests {
         assert_eq!(b[4], Bloc::Note("note"));
         assert_eq!(b[5], Bloc::Code(vec!["code"]));
         assert_eq!(b[6], Bloc::Titre2("S"));
-        assert_eq!(segments("a **b** `c`"), vec![("a ".into(), false, false), ("b".into(), true, false), (" ".into(), false, false), ("c".into(), false, true)]);
+        assert_eq!(
+            segments("a **b** `c`"),
+            vec![
+                ("a ".into(), false, false),
+                ("b".into(), true, false),
+                (" ".into(), false, false),
+                ("c".into(), false, true)
+            ]
+        );
     }
 
     #[test]

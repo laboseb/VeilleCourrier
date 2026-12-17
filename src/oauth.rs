@@ -37,11 +37,16 @@ pub fn points(c: &Compte) -> Result<Points> {
         Auth::OauthMicrosoft => {
             let t = c.oauth_tenant.trim();
             let t = if t.is_empty() { "consumers" } else { t };
-            if !t.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '.') {
+            if !t
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '.')
+            {
                 bail!("locataire Microsoft invalide : {t}");
             }
             Ok(Points {
-                autorisation: format!("https://login.microsoftonline.com/{t}/oauth2/v2.0/authorize"),
+                autorisation: format!(
+                    "https://login.microsoftonline.com/{t}/oauth2/v2.0/authorize"
+                ),
                 jeton: format!("https://login.microsoftonline.com/{t}/oauth2/v2.0/token"),
                 portee: "https://outlook.office.com/IMAP.AccessAsUser.All offline_access",
                 hote_retour: "localhost",
@@ -60,7 +65,8 @@ fn aleatoire_b64(n: usize) -> String {
 /// (vérificateur, défi S256)
 pub fn pkce() -> (String, String) {
     let v = aleatoire_b64(48);
-    let d = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(v.as_bytes()));
+    let d =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(v.as_bytes()));
     (v, d)
 }
 
@@ -79,7 +85,8 @@ pub fn url_autorisation(p: &Points, c: &Compte, retour: &str, etat: &str, defi: 
             q.append_pair("login_hint", c.utilisateur.trim());
         }
         if c.auth == Auth::OauthGoogle {
-            q.append_pair("access_type", "offline").append_pair("prompt", "consent");
+            q.append_pair("access_type", "offline")
+                .append_pair("prompt", "consent");
         } else {
             q.append_pair("prompt", "select_account");
         }
@@ -96,20 +103,39 @@ pub struct Jetons {
 
 /// Lit la réponse JSON du point « token ».
 pub fn analyser_jetons(corps: &[u8]) -> Result<Jetons> {
-    let v: serde_json::Value = serde_json::from_slice(corps).map_err(|_| anyhow!("réponse OAuth2 illisible"))?;
+    let v: serde_json::Value =
+        serde_json::from_slice(corps).map_err(|_| anyhow!("réponse OAuth2 illisible"))?;
     if let Some(err) = v.get("error").and_then(|e| e.as_str()) {
-        let detail = v.get("error_description").and_then(|e| e.as_str()).unwrap_or("");
+        let detail = v
+            .get("error_description")
+            .and_then(|e| e.as_str())
+            .unwrap_or("");
         let detail: String = detail.chars().take(200).collect();
         if err == "invalid_grant" || err == "invalid_client" || err == "unauthorized_client" {
-            return Err(ErreurAuth(format!("OAuth2 « {err} » : reconnectez le compte dans les réglages. {detail}")).into());
+            return Err(ErreurAuth(format!(
+                "OAuth2 « {err} » : reconnectez le compte dans les réglages. {detail}"
+            ))
+            .into());
         }
         bail!("OAuth2 « {err} » : {detail}");
     }
-    let acces = v.get("access_token").and_then(|t| t.as_str()).ok_or_else(|| anyhow!("pas de jeton d'accès dans la réponse"))?;
+    let acces = v
+        .get("access_token")
+        .and_then(|t| t.as_str())
+        .ok_or_else(|| anyhow!("pas de jeton d'accès dans la réponse"))?;
     Ok(Jetons {
         acces: Zeroizing::new(acces.to_string()),
-        renouvellement: v.get("refresh_token").and_then(|t| t.as_str()).map(|s| Zeroizing::new(s.to_string())),
-        expire_s: v.get("expires_in").and_then(|t| t.as_u64().or_else(|| t.as_str().and_then(|s| s.parse().ok()))).unwrap_or(3600),
+        renouvellement: v
+            .get("refresh_token")
+            .and_then(|t| t.as_str())
+            .map(|s| Zeroizing::new(s.to_string())),
+        expire_s: v
+            .get("expires_in")
+            .and_then(|t| {
+                t.as_u64()
+                    .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+            })
+            .unwrap_or(3600),
     })
 }
 
@@ -125,7 +151,10 @@ fn poster_jeton(url: &str, corps: &str, general: &General) -> Result<Jetons> {
     let r = crate::http::requete(
         "POST",
         url,
-        &[("Content-Type", "application/x-www-form-urlencoded"), ("Accept", "application/json")],
+        &[
+            ("Content-Type", "application/x-www-form-urlencoded"),
+            ("Accept", "application/json"),
+        ],
         corps.as_bytes(),
         &crate::http::AuthHttp::Aucune,
         general,
@@ -168,18 +197,24 @@ pub async fn jeton_acces(c: &Compte, general: &General) -> Result<Zeroizing<Stri
         return Ok(j.clone());
     }
     let (c2, g2) = (c.clone(), general.clone());
-    let jetons = tokio::task::spawn_blocking(move || renouveler(&c2, &g2)).await.map_err(|e| anyhow!("{e}"))??;
+    let jetons = tokio::task::spawn_blocking(move || renouveler(&c2, &g2))
+        .await
+        .map_err(|e| anyhow!("{e}"))??;
     let exp = Instant::now() + Duration::from_secs(jetons.expire_s.clamp(60, 86_400));
     if let Ok(mut g) = CACHE.lock() {
-        g.get_or_insert_with(HashMap::new).insert(c.id.clone(), (jetons.acces.clone(), exp));
+        g.get_or_insert_with(HashMap::new)
+            .insert(c.id.clone(), (jetons.acces.clone(), exp));
     }
     Ok(jetons.acces)
 }
 
 fn renouveler(c: &Compte, general: &General) -> Result<Jetons> {
     let p = points(c)?;
-    let rt = secrets::lire(&c.id, Genre::JetonRenouvellement)
-        .ok_or_else(|| ErreurAuth("compte OAuth2 non connecté : utilisez « Se connecter » dans les réglages".into()))?;
+    let rt = secrets::lire(&c.id, Genre::JetonRenouvellement).ok_or_else(|| {
+        ErreurAuth(
+            "compte OAuth2 non connecté : utilisez « Se connecter » dans les réglages".into(),
+        )
+    })?;
     let secret = secrets::lire(&c.id, Genre::SecretClientOauth);
     let mut paires = vec![
         ("grant_type", "refresh_token"),
@@ -207,7 +242,11 @@ fn renouveler(c: &Compte, general: &General) -> Result<Jetons> {
 
 /// Ouvre le navigateur, attend le retour sur l'adresse locale, échange le code
 /// et enregistre le jeton de renouvellement. Bloquant (jusqu'à 5 minutes).
-pub fn connexion_interactive(c: &Compte, general: &General, ouvrir_navigateur: impl Fn(&str)) -> Result<()> {
+pub fn connexion_interactive(
+    c: &Compte,
+    general: &General,
+    ouvrir_navigateur: impl Fn(&str),
+) -> Result<()> {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -235,7 +274,10 @@ pub fn connexion_interactive(c: &Compte, general: &General, ouvrir_navigateur: i
         }
         let flux = match ecoute4.accept() {
             Ok((f, _)) => Some(f),
-            Err(_) => ecoute6.as_ref().and_then(|e| e.accept().ok()).map(|(f, _)| f),
+            Err(_) => ecoute6
+                .as_ref()
+                .and_then(|e| e.accept().ok())
+                .map(|(f, _)| f),
         };
         let Some(mut flux) = flux else {
             std::thread::sleep(Duration::from_millis(150));
@@ -246,17 +288,35 @@ pub fn connexion_interactive(c: &Compte, general: &General, ouvrir_navigateur: i
         let mut tampon = vec![0u8; 8192];
         let n = flux.read(&mut tampon).unwrap_or(0);
         let requete = String::from_utf8_lossy(&tampon[..n]).to_string();
-        let chemin = requete.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/").to_string();
+        let chemin = requete
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .unwrap_or("/")
+            .to_string();
         let u = url::Url::parse(&format!("http://localhost{chemin}")).ok();
-        let param = |k: &str| u.as_ref().and_then(|u| u.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()));
+        let param = |k: &str| {
+            u.as_ref().and_then(|u| {
+                u.query_pairs()
+                    .find(|(a, _)| a == k)
+                    .map(|(_, v)| v.to_string())
+            })
+        };
         let (code, erreur, etat_recu) = (param("code"), param("error"), param("state"));
         let (titre, ok) = match (&code, &erreur) {
-            (Some(_), _) if etat_recu.as_deref() == Some(etat.as_str()) => ("Connexion réussie / Sign-in complete", true),
-            (Some(_), _) => ("Réponse refusée (état invalide) / Response refused (invalid state)", false),
+            (Some(_), _) if etat_recu.as_deref() == Some(etat.as_str()) => {
+                ("Connexion réussie / Sign-in complete", true)
+            }
+            (Some(_), _) => (
+                "Réponse refusée (état invalide) / Response refused (invalid state)",
+                false,
+            ),
             (None, Some(_)) => ("Connexion refusée / Sign-in refused", false),
             (None, None) => {
                 // favicon ou autre requête : on ignore.
-                let _ = flux.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = flux.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
                 continue;
             }
         };
@@ -291,7 +351,9 @@ pub fn connexion_interactive(c: &Compte, general: &General, ouvrir_navigateur: i
     }
     let corps = formulaire(&paires);
     let j = poster_jeton(&p.jeton, &corps, general)?;
-    let rt = j.renouvellement.ok_or_else(|| anyhow!("le fournisseur n'a pas délivré de jeton de renouvellement (accès hors ligne)"))?;
+    let rt = j.renouvellement.ok_or_else(|| {
+        anyhow!("le fournisseur n'a pas délivré de jeton de renouvellement (accès hors ligne)")
+    })?;
     secrets::ecrire(&c.id, Genre::JetonRenouvellement, &rt)?;
     oublier_jeton(&c.id);
     Ok(())
@@ -311,7 +373,12 @@ mod tests {
 
     #[test]
     fn url_google() {
-        let c = Compte { auth: Auth::OauthGoogle, oauth_client_id: "abc.apps.googleusercontent.com".into(), utilisateur: "moi@gmail.com".into(), ..Compte::default() };
+        let c = Compte {
+            auth: Auth::OauthGoogle,
+            oauth_client_id: "abc.apps.googleusercontent.com".into(),
+            utilisateur: "moi@gmail.com".into(),
+            ..Compte::default()
+        };
         let p = points(&c).unwrap();
         let u = url_autorisation(&p, &c, "http://127.0.0.1:5000/", "etat", "defi");
         assert!(u.starts_with("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc.apps"));
@@ -322,7 +389,10 @@ mod tests {
 
     #[test]
     fn locataire() {
-        let mut c = Compte { auth: Auth::OauthMicrosoft, ..Compte::default() };
+        let mut c = Compte {
+            auth: Auth::OauthMicrosoft,
+            ..Compte::default()
+        };
         assert!(points(&c).unwrap().jeton.contains("/consumers/"));
         c.oauth_tenant = "evil/../x".into();
         assert!(points(&c).is_err());
@@ -330,11 +400,13 @@ mod tests {
 
     #[test]
     fn jetons() {
-        let j = analyser_jetons(br#"{"access_token":"A","refresh_token":"R","expires_in":3599}"#).unwrap();
+        let j = analyser_jetons(br#"{"access_token":"A","refresh_token":"R","expires_in":3599}"#)
+            .unwrap();
         assert_eq!(j.acces.as_str(), "A");
         assert_eq!(j.renouvellement.as_deref().map(|s| s.as_str()), Some("R"));
         assert_eq!(j.expire_s, 3599);
-        let e = analyser_jetons(br#"{"error":"invalid_grant","error_description":"expired"}"#).unwrap_err();
+        let e = analyser_jetons(br#"{"error":"invalid_grant","error_description":"expired"}"#)
+            .unwrap_err();
         assert!(crate::superviseur::est_erreur_auth(&e));
         assert!(analyser_jetons(b"<html>").is_err());
     }

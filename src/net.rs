@@ -18,7 +18,11 @@ pub const DELAI_CONNEXION: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Proxy {
     Direct,
-    Http { hote: String, port: u16, contournement: Vec<String> },
+    Http {
+        hote: String,
+        port: u16,
+        contournement: Vec<String>,
+    },
 }
 
 impl Proxy {
@@ -26,8 +30,15 @@ impl Proxy {
     pub fn pour(&self, cible: &str) -> Option<(&str, u16)> {
         match self {
             Proxy::Direct => None,
-            Proxy::Http { hote, port, contournement } => {
-                if contournement.iter().any(|m| correspond_contournement(m, cible)) {
+            Proxy::Http {
+                hote,
+                port,
+                contournement,
+            } => {
+                if contournement
+                    .iter()
+                    .any(|m| correspond_contournement(m, cible))
+                {
                     None
                 } else {
                     Some((hote.as_str(), *port))
@@ -45,7 +56,11 @@ pub fn resoudre_proxy(g: &General) -> Proxy {
             if g.proxy_hote.trim().is_empty() {
                 Proxy::Direct
             } else {
-                Proxy::Http { hote: g.proxy_hote.trim().to_string(), port: g.proxy_port, contournement: vec!["<local>".into()] }
+                Proxy::Http {
+                    hote: g.proxy_hote.trim().to_string(),
+                    port: g.proxy_port,
+                    contournement: vec!["<local>".into()],
+                }
             }
         }
         ModeProxy::Systeme => proxy_systeme().unwrap_or(Proxy::Direct),
@@ -66,13 +81,19 @@ fn proxy_systeme() -> Option<Proxy> {
 /// Analyse la chaîne de proxy Windows : « hote:port » ou « http=h:p;https=h:p ».
 pub fn analyser_proxy_ie(proxy: &str, contournement: &str) -> Option<Proxy> {
     let mut choisi: Option<&str> = None;
-    for part in proxy.split([';', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
+    for part in proxy
+        .split([';', ' '])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
         match part.split_once('=') {
             Some((schema, val)) if schema.eq_ignore_ascii_case("https") => {
                 choisi = Some(val);
                 break;
             }
-            Some((schema, val)) if schema.eq_ignore_ascii_case("http") && choisi.is_none() => choisi = Some(val),
+            Some((schema, val)) if schema.eq_ignore_ascii_case("http") && choisi.is_none() => {
+                choisi = Some(val)
+            }
             Some(_) => {}
             None => {
                 if choisi.is_none() {
@@ -81,7 +102,10 @@ pub fn analyser_proxy_ie(proxy: &str, contournement: &str) -> Option<Proxy> {
             }
         }
     }
-    let val = choisi?.trim_start_matches("http://").trim_start_matches("https://").trim_end_matches('/');
+    let val = choisi?
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .trim_end_matches('/');
     let (hote, port) = match val.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse().ok()?),
         None => (val.to_string(), 80),
@@ -89,8 +113,17 @@ pub fn analyser_proxy_ie(proxy: &str, contournement: &str) -> Option<Proxy> {
     if hote.is_empty() {
         return None;
     }
-    let contournement = contournement.split([';', ' ', ',']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
-    Some(Proxy::Http { hote, port, contournement })
+    let contournement = contournement
+        .split([';', ' ', ','])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    Some(Proxy::Http {
+        hote,
+        port,
+        contournement,
+    })
 }
 
 /// Motif de contournement Windows (« <local> », « *.exemple.fr », « 10.* »).
@@ -137,7 +170,9 @@ fn config_tls() -> Arc<rustls::ClientConfig> {
         // Magasin Windows : autorités internes de l'établissement comprises.
         let natifs = rustls_native_certs::load_native_certs();
         let (ajoutes, _ignores) = racines.add_parsable_certificates(natifs.certs);
-        crate::journal::info(&format!("TLS : {ajoutes} autorités du magasin système chargées"));
+        crate::journal::info(&format!(
+            "TLS : {ajoutes} autorités du magasin système chargées"
+        ));
         // ring : compilation simple sous Windows (pas de CMake/NASM) ; TLS 1.2/1.3 classiques.
         #[allow(deprecated)]
         let fournisseur = Arc::new(rustls::crypto::ring::default_provider());
@@ -153,7 +188,9 @@ fn config_tls() -> Arc<rustls::ClientConfig> {
 
 fn regler_socket(s: &TcpStream) {
     let _ = s.set_nodelay(true);
-    let ka = socket2::TcpKeepalive::new().with_time(Duration::from_secs(60)).with_interval(Duration::from_secs(20));
+    let ka = socket2::TcpKeepalive::new()
+        .with_time(Duration::from_secs(60))
+        .with_interval(Duration::from_secs(20));
     let _ = socket2::SockRef::from(s).set_tcp_keepalive(&ka);
 }
 
@@ -174,8 +211,14 @@ pub async fn connecter_tcp(hote: &str, port: u16, proxy: &Proxy) -> Result<TcpSt
                 .map_err(|_| anyhow!("délai de connexion dépassé vers le proxy {ph}:{pp}"))?
                 .with_context(|| format!("connexion au proxy {ph}:{pp}"))?;
             regler_socket(&s);
-            let cible = if hote.contains(':') { format!("[{hote}]:{port}") } else { format!("{hote}:{port}") };
-            let req = format!("CONNECT {cible} HTTP/1.1\r\nHost: {cible}\r\nProxy-Connection: Keep-Alive\r\n\r\n");
+            let cible = if hote.contains(':') {
+                format!("[{hote}]:{port}")
+            } else {
+                format!("{hote}:{port}")
+            };
+            let req = format!(
+                "CONNECT {cible} HTTP/1.1\r\nHost: {cible}\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+            );
             s.write_all(req.as_bytes()).await?;
             let reponse = tokio::time::timeout(DELAI_CONNEXION, lire_entete_http(&mut s))
                 .await
@@ -184,7 +227,9 @@ pub async fn connecter_tcp(hote: &str, port: u16, proxy: &Proxy) -> Result<TcpSt
             let code = ligne.split_whitespace().nth(1).unwrap_or("");
             if code != "200" {
                 if code == "407" {
-                    bail!("le proxy exige une authentification (407) : utilisez un contournement ou le mode direct");
+                    bail!(
+                        "le proxy exige une authentification (407) : utilisez un contournement ou le mode direct"
+                    );
                 }
                 bail!("le proxy refuse le tunnel : {ligne}");
             }
@@ -212,7 +257,8 @@ async fn lire_entete_http(s: &mut TcpStream) -> Result<String> {
 /// Connexion TLS complète (TCP + poignée de main, certificat vérifié).
 pub async fn connecter_tls(hote: &str, port: u16, proxy: &Proxy) -> Result<TlsStream<TcpStream>> {
     let tcp = connecter_tcp(hote, port, proxy).await?;
-    let nom = rustls::pki_types::ServerName::try_from(hote.to_string()).map_err(|_| anyhow!("nom de serveur invalide : {hote}"))?;
+    let nom = rustls::pki_types::ServerName::try_from(hote.to_string())
+        .map_err(|_| anyhow!("nom de serveur invalide : {hote}"))?;
     let connecteur = TlsConnector::from(config_tls());
     let tls = tokio::time::timeout(DELAI_CONNEXION, connecteur.connect(nom, tcp))
         .await
@@ -229,11 +275,19 @@ mod tests {
     fn analyse_proxy() {
         assert_eq!(
             analyser_proxy_ie("proxy.entreprise.local:3128", "<local>;*.entreprise.lan"),
-            Some(Proxy::Http { hote: "proxy.entreprise.local".into(), port: 3128, contournement: vec!["<local>".into(), "*.entreprise.lan".into()] })
+            Some(Proxy::Http {
+                hote: "proxy.entreprise.local".into(),
+                port: 3128,
+                contournement: vec!["<local>".into(), "*.entreprise.lan".into()]
+            })
         );
         assert_eq!(
             analyser_proxy_ie("http=p1:80;https=p2:8443", ""),
-            Some(Proxy::Http { hote: "p2".into(), port: 8443, contournement: vec![] })
+            Some(Proxy::Http {
+                hote: "p2".into(),
+                port: 8443,
+                contournement: vec![]
+            })
         );
         assert_eq!(analyser_proxy_ie("socks=s:1080", ""), None);
         assert_eq!(analyser_proxy_ie("", ""), None);
@@ -243,10 +297,17 @@ mod tests {
     fn contournement() {
         assert!(correspond_contournement("<local>", "intranet"));
         assert!(!correspond_contournement("<local>", "imap.gmail.com"));
-        assert!(correspond_contournement("*.entreprise.lan", "msg.entreprise.lan"));
+        assert!(correspond_contournement(
+            "*.entreprise.lan",
+            "msg.entreprise.lan"
+        ));
         assert!(correspond_contournement("10.*", "10.128.0.73"));
         assert!(!correspond_contournement("10.*", "110.1.1.1"));
-        let p = Proxy::Http { hote: "p".into(), port: 1, contournement: vec!["*.lan".into()] };
+        let p = Proxy::Http {
+            hote: "p".into(),
+            port: 1,
+            contournement: vec!["*.lan".into()],
+        };
         assert_eq!(p.pour("a.lan"), None);
         assert_eq!(p.pour("imap.gmail.com"), Some(("p", 1)));
     }

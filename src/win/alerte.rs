@@ -152,7 +152,12 @@ pub fn creer(instance: HINSTANCE, resident: HWND) -> windows::core::Result<()> {
 
 /// Moniteur choisi (0 = principal, n = n-ième écran) et sa zone de travail.
 fn moniteur(index: u32) -> (HMONITOR, RECT) {
-    unsafe extern "system" fn collecte(h: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn collecte(
+        h: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        l: LPARAM,
+    ) -> windows::core::BOOL {
         // SAFETY : l pointe sur le Vec fourni par l'appelant, vivant pendant l'énumération.
         unsafe { (*(l.0 as *mut Vec<HMONITOR>)).push(h) };
         TRUE
@@ -160,15 +165,27 @@ fn moniteur(index: u32) -> (HMONITOR, RECT) {
     // SAFETY : énumération synchrone ; structures de sortie fournies.
     unsafe {
         let mut liste: Vec<HMONITOR> = Vec::new();
-        let _ = EnumDisplayMonitors(None, None, Some(collecte), LPARAM(&mut liste as *mut _ as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collecte),
+            LPARAM(&mut liste as *mut _ as isize),
+        );
         let principal = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let h = if index == 0 { principal } else { liste.get(index as usize - 1).copied().unwrap_or(principal) };
+        let h = if index == 0 {
+            principal
+        } else {
+            liste.get(index as usize - 1).copied().unwrap_or(principal)
+        };
         (h, zone_travail(h))
     }
 }
 
 fn zone_travail(h: HMONITOR) -> RECT {
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY : structure de sortie fournie.
     unsafe {
         let _ = GetMonitorInfoW(h, &mut mi);
@@ -204,13 +221,21 @@ fn geometrie(c: &Contenu, deplie: bool) -> (i32, i32, i32, i32, f32) {
         if !deplie {
             // Le liseré grossit moins vite que le contenu.
             let lw = px(echelle(mon) * z.sqrt(), 7).max(5);
-            let x = if c.cote == Cote::Droite { travail.right - lw } else { travail.left };
+            let x = if c.cote == Cote::Droite {
+                travail.right - lw
+            } else {
+                travail.left
+            };
             return (x, yl, lw, hl, e);
         }
         let (l, h) = (px(e, LARGEUR).min(tl), hauteur(e, c.lignes.len()).min(th));
         let centre = yl + hl / 2;
         let y = (centre - h / 2).clamp(travail.top, travail.bottom - h);
-        let x = if c.cote == Cote::Droite { travail.right - l } else { travail.left };
+        let x = if c.cote == Cote::Droite {
+            travail.right - l
+        } else {
+            travail.left
+        };
         return (x, y, l, h, e);
     }
     let (l, h) = (px(e, LARGEUR), hauteur(e, c.lignes.len()));
@@ -219,12 +244,26 @@ fn geometrie(c: &Contenu, deplie: bool) -> (i32, i32, i32, i32, f32) {
     {
         // Position mémorisée, si elle est encore sur un écran.
         // SAFETY : simple interrogation.
-        let m = unsafe { MonitorFromPoint(POINT { x: x + 20, y: y + 10 }, MONITOR_DEFAULTTONULL) };
+        let m = unsafe {
+            MonitorFromPoint(
+                POINT {
+                    x: x + 20,
+                    y: y + 10,
+                },
+                MONITOR_DEFAULTTONULL,
+            )
+        };
         if !m.is_invalid() {
             let t = zone_travail(m);
             let e2 = echelle(m) * z;
             let (l2, h2) = (px(e2, LARGEUR), hauteur(e2, c.lignes.len()));
-            return (x.clamp(t.left, (t.right - l2).max(t.left)), y.clamp(t.top, (t.bottom - h2).max(t.top)), l2, h2, e2);
+            return (
+                x.clamp(t.left, (t.right - l2).max(t.left)),
+                y.clamp(t.top, (t.bottom - h2).max(t.top)),
+                l2,
+                h2,
+                e2,
+            );
         }
     }
     let marge = px(e, 14);
@@ -244,7 +283,12 @@ fn placer(hwnd: HWND, x: i32, y: i32, l: i32, h: i32, opacite: u8, visible: bool
     // SAFETY : fenêtre valide créée par ce module.
     unsafe {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-        let drapeaux = SWP_NOACTIVATE | if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        let drapeaux = SWP_NOACTIVATE
+            | if visible {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW
+            };
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, l, h, drapeaux);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -257,7 +301,16 @@ pub fn afficher(c: Contenu) {
         return;
     }
     let lateral = c.style == StyleAlerte::Laterale;
-    let deplier = !lateral || c.ouvrir || ETAT.with(|s| s.borrow().as_ref().is_some_and(|s| s.deplie && s.contenu.as_ref().is_some_and(|x| x.style == StyleAlerte::Laterale)));
+    let deplier = !lateral
+        || c.ouvrir
+        || ETAT.with(|s| {
+            s.borrow().as_ref().is_some_and(|s| {
+                s.deplie
+                    && s.contenu
+                        .as_ref()
+                        .is_some_and(|x| x.style == StyleAlerte::Laterale)
+            })
+        });
     let (x, y, l, h, e) = geometrie(&c, deplier);
     let opacite = if lateral && !deplier { 100 } else { c.opacite };
     let infos = ETAT.with(|s| {
@@ -276,7 +329,9 @@ pub fn afficher(c: Contenu) {
         s.contenu = Some(c);
         Some((s.hwnd, visible, minuteur))
     });
-    let Some((hwnd, visible, minuteur)) = infos else { return };
+    let Some((hwnd, visible, minuteur)) = infos else {
+        return;
+    };
     placer(hwnd, x, y, l, h, opacite, visible);
     // SAFETY : minuteur sur une fenêtre valide.
     unsafe {
@@ -336,7 +391,11 @@ fn replier() {
 }
 
 fn style_courant() -> Option<StyleAlerte> {
-    ETAT.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref().and_then(|s| s.contenu.as_ref().map(|c| c.style))))
+    ETAT.with(|s| {
+        s.try_borrow()
+            .ok()
+            .and_then(|s| s.as_ref().and_then(|s| s.contenu.as_ref().map(|c| c.style)))
+    })
 }
 
 /// Ferme l'alerte (en style latéral : replie le volet, le liseré reste).
@@ -376,7 +435,10 @@ pub fn suspendre(oui: bool) {
     let r = ETAT.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut()?;
-        let lateral = s.contenu.as_ref().is_some_and(|c| c.style == StyleAlerte::Laterale);
+        let lateral = s
+            .contenu
+            .as_ref()
+            .is_some_and(|c| c.style == StyleAlerte::Laterale);
         if !lateral || s.suspendu == oui {
             return None;
         }
@@ -428,19 +490,67 @@ fn peindre_lisere(s: &Etat, hdc_ecran: HDC) {
         FillRect(dc, &rc, fond);
         let _ = DeleteObject(fond.into());
         // Filet d'or côté intérieur de l'écran, et bouts dorés.
-        let or = CreateSolidBrush(rgb(if s.souris { charte::OR_PALE } else { charte::OR }));
+        let or = CreateSolidBrush(rgb(if s.souris {
+            charte::OR_PALE
+        } else {
+            charte::OR
+        }));
         let ep = px(e, 2).max(1);
-        let filet = if c.cote == Cote::Droite { RECT { left: 0, top: 0, right: ep, bottom: h } } else { RECT { left: l - ep, top: 0, right: l, bottom: h } };
+        let filet = if c.cote == Cote::Droite {
+            RECT {
+                left: 0,
+                top: 0,
+                right: ep,
+                bottom: h,
+            }
+        } else {
+            RECT {
+                left: l - ep,
+                top: 0,
+                right: l,
+                bottom: h,
+            }
+        };
         FillRect(dc, &filet, or);
-        FillRect(dc, &RECT { left: 0, top: 0, right: l, bottom: ep }, or);
-        FillRect(dc, &RECT { left: 0, top: h - ep, right: l, bottom: h }, or);
+        FillRect(
+            dc,
+            &RECT {
+                left: 0,
+                top: 0,
+                right: l,
+                bottom: ep,
+            },
+            or,
+        );
+        FillRect(
+            dc,
+            &RECT {
+                left: 0,
+                top: h - ep,
+                right: l,
+                bottom: h,
+            },
+            or,
+        );
         let _ = DeleteObject(or.into());
         let d = (l - ep - px(e, 1)).max(3);
-        let x0 = if c.cote == Cote::Droite { ep + (l - ep - d) / 2 } else { (l - ep - d) / 2 };
+        let x0 = if c.cote == Cote::Droite {
+            ep + (l - ep - d) / 2
+        } else {
+            (l - ep - d) / 2
+        };
         if c.marques.is_empty() {
             // Trois points dorés discrets au centre (poignée).
             for i in -1..=1 {
-                pastille(dc, x0, h / 2 + i * (d + px(e, 4)) - d / 2, d, charte::OR, charte::OR, false);
+                pastille(
+                    dc,
+                    x0,
+                    h / 2 + i * (d + px(e, 4)) - d / 2,
+                    d,
+                    charte::OR,
+                    charte::OR,
+                    false,
+                );
             }
         } else {
             let pas = d + px(e, 5);
@@ -484,13 +594,23 @@ fn texte(hdc: HDC, s: &str, r: RECT, couleur: Rgb, format: DRAW_TEXT_FORMAT) {
     // SAFETY : tampon et rectangle valides.
     unsafe {
         SetTextColor(hdc, rgb(couleur));
-        DrawTextW(hdc, &mut v, &mut r, format | DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(
+            hdc,
+            &mut v,
+            &mut r,
+            format | DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER,
+        );
     }
 }
 
 fn pastille(hdc: HDC, x: i32, y: i32, d: i32, c: Rgb, anneau: Rgb, creux: bool) {
     let d = d.max(8);
-    let donnees = charte::disque_bgra(d as usize, c, Some((anneau, (d as f32 * 0.09).max(1.0))), creux);
+    let donnees = charte::disque_bgra(
+        d as usize,
+        c,
+        Some((anneau, (d as f32 * 0.09).max(1.0))),
+        creux,
+    );
     // SAFETY : DIB temporaire sélectionné dans un DC mémoire puis libéré.
     unsafe {
         let mut bmi = BITMAPINFO::default();
@@ -500,12 +620,19 @@ fn pastille(hdc: HDC, x: i32, y: i32, d: i32, c: Rgb, anneau: Rgb, creux: bool) 
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let Ok(bmp) = CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else { return };
+        let Ok(bmp) = CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            return;
+        };
         if !bits.is_null() {
             std::ptr::copy_nonoverlapping(donnees.as_ptr(), bits as *mut u8, donnees.len());
             let dc = CreateCompatibleDC(Some(hdc));
             let ancien = SelectObject(dc, bmp.into());
-            let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let bf = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
             let _ = AlphaBlend(hdc, x, y, d, d, dc, 0, 0, d, d, bf);
             SelectObject(dc, ancien);
             let _ = DeleteDC(dc);
@@ -535,7 +662,16 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
 
         // Filet d'or supérieur.
         let filet = pinceau(p.filet);
-        FillRect(dc, &RECT { left: 0, top: 0, right: l, bottom: px(e, 2) }, filet);
+        FillRect(
+            dc,
+            &RECT {
+                left: 0,
+                top: 0,
+                right: l,
+                bottom: px(e, 2),
+            },
+            filet,
+        );
 
         let f_titre = police(e, 11, 600, w!("Segoe UI"));
         let f_icone = police(e, 12, 400, w!("Segoe MDL2 Assets"));
@@ -551,13 +687,46 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         let haut = px(e, 2);
         let h_tete = px(e, 28);
         let ancienne_police = SelectObject(dc, f_titre.into());
-        let titre = if c.historique { tr("VEILLECOURRIER · DERNIERS MESSAGES", "VEILLECOURRIER · LATEST MESSAGES") } else { "VEILLECOURRIER" };
-        texte(dc, titre, RECT { left: marge, top: haut, right: l - px(e, 70), bottom: haut + h_tete }, p.compte, DT_LEFT);
+        let titre = if c.historique {
+            tr(
+                "VEILLECOURRIER · DERNIERS MESSAGES",
+                "VEILLECOURRIER · LATEST MESSAGES",
+            )
+        } else {
+            "VEILLECOURRIER"
+        };
+        texte(
+            dc,
+            titre,
+            RECT {
+                left: marge,
+                top: haut,
+                right: l - px(e, 70),
+                bottom: haut + h_tete,
+            },
+            p.compte,
+            DT_LEFT,
+        );
 
         let taille_btn = px(e, 26);
-        let r_fermer = RECT { left: l - px(e, 8) - taille_btn, top: haut + px(e, 1), right: l - px(e, 8), bottom: haut + px(e, 1) + taille_btn };
-        let r_epingle = RECT { left: r_fermer.left - taille_btn, top: r_fermer.top, right: r_fermer.left, bottom: r_fermer.bottom };
-        s.tete = RECT { left: 0, top: 0, right: r_epingle.left, bottom: haut + h_tete };
+        let r_fermer = RECT {
+            left: l - px(e, 8) - taille_btn,
+            top: haut + px(e, 1),
+            right: l - px(e, 8),
+            bottom: haut + px(e, 1) + taille_btn,
+        };
+        let r_epingle = RECT {
+            left: r_fermer.left - taille_btn,
+            top: r_fermer.top,
+            right: r_fermer.left,
+            bottom: r_fermer.bottom,
+        };
+        s.tete = RECT {
+            left: 0,
+            top: 0,
+            right: r_epingle.left,
+            bottom: haut + h_tete,
+        };
         for (r, z) in [(r_epingle, Zone::Epingle), (r_fermer, Zone::Fermer)] {
             if s.survol == Some(z) {
                 let b = pinceau(p.survol);
@@ -568,13 +737,28 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         }
         SelectObject(dc, f_icone.into());
         let glyphe_epingle = if s.epingle { "\u{E841}" } else { "\u{E718}" };
-        texte(dc, glyphe_epingle, r_epingle, if s.epingle { p.filet } else { p.doux }, DT_CENTER);
+        texte(
+            dc,
+            glyphe_epingle,
+            r_epingle,
+            if s.epingle { p.filet } else { p.doux },
+            DT_CENTER,
+        );
         texte(dc, "\u{E8BB}", r_fermer, p.doux, DT_CENTER);
 
         // Séparateur fin.
         let sep = pinceau(p.bord);
         let y_sep = haut + h_tete;
-        FillRect(dc, &RECT { left: marge, top: y_sep, right: l - marge, bottom: y_sep + px(e, 1).max(1) }, sep);
+        FillRect(
+            dc,
+            &RECT {
+                left: marge,
+                top: y_sep,
+                right: l - marge,
+                bottom: y_sep + px(e, 1).max(1),
+            },
+            sep,
+        );
         let _ = DeleteObject(sep.into());
 
         // Lignes.
@@ -584,7 +768,12 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         let l_compte = px(e, 104);
         let l_heure = px(e, 44);
         for (i, ln) in c.lignes.iter().enumerate() {
-            let r = RECT { left: px(e, 4), top: y, right: l - px(e, 4), bottom: y + h_ligne };
+            let r = RECT {
+                left: px(e, 4),
+                top: y,
+                right: l - px(e, 4),
+                bottom: y + h_ligne,
+            };
             if s.survol == Some(Zone::Ligne(i)) {
                 let b = pinceau(p.survol);
                 FillRect(dc, &r, b);
@@ -592,20 +781,76 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
             }
             s.zones.push((r, Zone::Ligne(i)));
             let yd = y + (h_ligne - d) / 2;
-            pastille(dc, marge, yd, d, ln.couleur, if ln.erreur { ln.couleur } else { charte::OR_PALE }, ln.erreur);
+            pastille(
+                dc,
+                marge,
+                yd,
+                d,
+                ln.couleur,
+                if ln.erreur {
+                    ln.couleur
+                } else {
+                    charte::OR_PALE
+                },
+                ln.erreur,
+            );
             if c.lettre && !ln.erreur && !ln.lettre.is_empty() {
                 SelectObject(dc, f_lettre.into());
-                texte(dc, &ln.lettre, RECT { left: marge, top: yd, right: marge + d, bottom: yd + d }, charte::texte_sur(ln.couleur), DT_CENTER);
+                texte(
+                    dc,
+                    &ln.lettre,
+                    RECT {
+                        left: marge,
+                        top: yd,
+                        right: marge + d,
+                        bottom: yd + d,
+                    },
+                    charte::texte_sur(ln.couleur),
+                    DT_CENTER,
+                );
             }
             let x_texte = marge + d + px(e, 10);
             SelectObject(dc, f_compte.into());
-            texte(dc, &ln.compte, RECT { left: x_texte, top: y, right: x_texte + l_compte, bottom: y + h_ligne }, p.compte, DT_LEFT | DT_END_ELLIPSIS);
+            texte(
+                dc,
+                &ln.compte,
+                RECT {
+                    left: x_texte,
+                    top: y,
+                    right: x_texte + l_compte,
+                    bottom: y + h_ligne,
+                },
+                p.compte,
+                DT_LEFT | DT_END_ELLIPSIS,
+            );
             SelectObject(dc, f_texte.into());
             let x_exp = x_texte + l_compte + px(e, 8);
             let couleur_texte = if ln.erreur { p.erreur } else { p.texte };
-            texte(dc, &ln.texte_complet(), RECT { left: x_exp, top: y, right: l - marge - l_heure, bottom: y + h_ligne }, couleur_texte, DT_LEFT | DT_END_ELLIPSIS);
+            texte(
+                dc,
+                &ln.texte_complet(),
+                RECT {
+                    left: x_exp,
+                    top: y,
+                    right: l - marge - l_heure,
+                    bottom: y + h_ligne,
+                },
+                couleur_texte,
+                DT_LEFT | DT_END_ELLIPSIS,
+            );
             SelectObject(dc, f_petit.into());
-            texte(dc, &ln.heure, RECT { left: l - marge - l_heure, top: y, right: l - marge, bottom: y + h_ligne }, p.doux, DT_RIGHT);
+            texte(
+                dc,
+                &ln.heure,
+                RECT {
+                    left: l - marge - l_heure,
+                    top: y,
+                    right: l - marge,
+                    bottom: y + h_ligne,
+                },
+                p.doux,
+                DT_RIGHT,
+            );
             y += h_ligne;
         }
 
@@ -613,21 +858,56 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         SelectObject(dc, f_petit.into());
         let lateral = c.style == StyleAlerte::Laterale;
         let pied = if lateral && !s.epingle {
-            tr("Se replie quand la souris s'éloigne · cliquez pour ouvrir", "Folds away when the mouse leaves · click to open").to_string()
+            tr(
+                "Se replie quand la souris s'éloigne · cliquez pour ouvrir",
+                "Folds away when the mouse leaves · click to open",
+            )
+            .to_string()
         } else if s.epingle {
-            tr("Épinglée · cliquez une ligne pour ouvrir la messagerie", "Pinned · click a line to open the mailbox").to_string()
+            tr(
+                "Épinglée · cliquez une ligne pour ouvrir la messagerie",
+                "Pinned · click a line to open the mailbox",
+            )
+            .to_string()
         } else if s.souris {
-            tr("En pause tant que la souris est ici", "Paused while the mouse is here").to_string()
+            tr(
+                "En pause tant que la souris est ici",
+                "Paused while the mouse is here",
+            )
+            .to_string()
         } else {
-            trs(format!("Disparaît dans {} s · cliquez pour ouvrir", s.restant), format!("Closes in {} s · click to open", s.restant))
+            trs(
+                format!("Disparaît dans {} s · cliquez pour ouvrir", s.restant),
+                format!("Closes in {} s · click to open", s.restant),
+            )
         };
-        texte(dc, &pied, RECT { left: marge, top: h - px(e, 24), right: l - marge, bottom: h - px(e, 2) }, p.doux, DT_LEFT | DT_END_ELLIPSIS);
+        texte(
+            dc,
+            &pied,
+            RECT {
+                left: marge,
+                top: h - px(e, 24),
+                right: l - marge,
+                bottom: h - px(e, 2),
+            },
+            p.doux,
+            DT_LEFT | DT_END_ELLIPSIS,
+        );
 
         // Cadre.
         let bord = pinceau(p.bord);
         FrameRect(dc, &rc, bord);
         let _ = DeleteObject(bord.into());
-        FillRect(dc, &RECT { left: 0, top: 0, right: l, bottom: px(e, 2) }, filet);
+        FillRect(
+            dc,
+            &RECT {
+                left: 0,
+                top: 0,
+                right: l,
+                bottom: px(e, 2),
+            },
+            filet,
+        );
         let _ = DeleteObject(filet.into());
 
         let _ = BitBlt(hdc_ecran, 0, 0, l, h, Some(dc), 0, 0, SRCCOPY);
@@ -642,11 +922,17 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
 }
 
 fn zone_a(s: &Etat, x: i32, y: i32) -> Option<Zone> {
-    s.zones.iter().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|(_, z)| *z)
+    s.zones
+        .iter()
+        .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+        .map(|(_, z)| *z)
 }
 
 fn coords(l: LPARAM) -> (i32, i32) {
-    ((l.0 & 0xFFFF) as i16 as i32, ((l.0 >> 16) & 0xFFFF) as i16 as i32)
+    (
+        (l.0 & 0xFFFF) as i16 as i32,
+        ((l.0 >> 16) & 0xFFFF) as i16 as i32,
+    )
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -659,7 +945,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             s.try_borrow().ok().and_then(|s| {
                 s.as_ref().map(|s| {
                     let st = s.contenu.as_ref().map(|c| c.style);
-                    (st, s.deplie, s.epingle, s.contenu.as_ref().map(|c| c.delai_ms).unwrap_or(500), s.resident)
+                    (
+                        st,
+                        s.deplie,
+                        s.epingle,
+                        s.contenu.as_ref().map(|c| c.delai_ms).unwrap_or(500),
+                        s.resident,
+                    )
                 })
             })
         });
@@ -674,7 +966,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_DPICHANGED => return LRESULT(0),
             WM_NCHITTEST if style == Some(StyleAlerte::Flottante) => {
                 // L'en-tête (hors boutons) sert de poignée de déplacement.
-                let mut p = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+                let mut p = POINT {
+                    x: (lp.0 & 0xFFFF) as i16 as i32,
+                    y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
                 let _ = ScreenToClient(hwnd, &mut p);
                 let dans_tete = ETAT.with(|s| {
                     s.try_borrow().ok().and_then(|s| {
@@ -708,7 +1003,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 });
                 let mut r = RECT::default();
                 let _ = GetWindowRect(hwnd, &mut r);
-                let _ = PostMessageW(Some(resident), WM_APP_ALERTE_DEPLACEE, WPARAM(r.left as isize as usize), LPARAM(r.top as isize));
+                let _ = PostMessageW(
+                    Some(resident),
+                    WM_APP_ALERTE_DEPLACEE,
+                    WPARAM(r.left as isize as usize),
+                    LPARAM(r.top as isize),
+                );
                 return LRESULT(0);
             }
             WM_PAINT => {
@@ -747,7 +1047,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let _ = KillTimer(Some(hwnd), MINUTEUR_FERMETURE);
                 if lateral && deplie && !epingle && !curseur_dedans(hwnd) {
                     replier();
-                    let _ = PostMessageW(Some(resident), WM_APP_ALERTE_FERMEE, WPARAM(1), LPARAM(0));
+                    let _ =
+                        PostMessageW(Some(resident), WM_APP_ALERTE_FERMEE, WPARAM(1), LPARAM(0));
                 }
                 return LRESULT(0);
             }
@@ -770,7 +1071,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         replier();
                     } else {
                         cacher_tout();
-                        let _ = PostMessageW(Some(resident), WM_APP_ALERTE_FERMEE, WPARAM(0), LPARAM(0));
+                        let _ = PostMessageW(
+                            Some(resident),
+                            WM_APP_ALERTE_FERMEE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
                     }
                 } else {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -797,7 +1103,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     }
                 });
                 if suivre {
-                    let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                    let mut t = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
                     let _ = TrackMouseEvent(&mut t);
                 }
                 if armer {
@@ -833,7 +1144,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 return LRESULT(0);
             }
             WM_SETCURSOR => {
-                let cliquable = lisere || ETAT.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref().map(|s| s.survol.is_some())).unwrap_or(false));
+                let cliquable = lisere
+                    || ETAT.with(|s| {
+                        s.try_borrow()
+                            .ok()
+                            .and_then(|s| s.as_ref().map(|s| s.survol.is_some()))
+                            .unwrap_or(false)
+                    });
                 if cliquable && let Ok(c) = LoadCursorW(None, IDC_HAND) {
                     SetCursor(Some(c));
                     return LRESULT(1);
@@ -861,10 +1178,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 match action {
                     Some(Zone::Fermer) => {
                         masquer();
-                        let _ = PostMessageW(Some(resident), WM_APP_ALERTE_FERMEE, WPARAM(1), LPARAM(0));
+                        let _ = PostMessageW(
+                            Some(resident),
+                            WM_APP_ALERTE_FERMEE,
+                            WPARAM(1),
+                            LPARAM(0),
+                        );
                     }
                     Some(Zone::Ligne(i)) => {
-                        let _ = PostMessageW(Some(resident), WM_APP_ALERTE_CLIC, WPARAM(i), LPARAM(0));
+                        let _ =
+                            PostMessageW(Some(resident), WM_APP_ALERTE_CLIC, WPARAM(i), LPARAM(0));
                     }
                     Some(Zone::Epingle) if lateral && !curseur_dedans(hwnd) => {
                         SetTimer(Some(hwnd), MINUTEUR_FERMETURE, DELAI_REPLI_MS, None);

@@ -7,7 +7,7 @@ on:
       release:
         description: "Étiquette de la Release dont les PDF sont à remplacer"
         required: true
-        default: "v1.1.1"
+        default: "v1.1.2"
 
 permissions:
   contents: write

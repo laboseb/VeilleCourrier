@@ -19,11 +19,21 @@ pub enum Etat {
 
 #[derive(Clone, Debug)]
 pub enum Evenement {
-    Courrier { compte_id: String, expediteurs: Vec<Expediteur> },
+    Courrier {
+        compte_id: String,
+        expediteurs: Vec<Expediteur>,
+    },
     /// Messages signalés qui ont été lus (ou supprimés, déplacés) depuis un autre logiciel.
-    Lus { compte_id: String, cles: Vec<String> },
+    Lus {
+        compte_id: String,
+        cles: Vec<String>,
+    },
     /// `cle` = identifiant du compte + dossier surveillé.
-    Etat { cle: String, compte_id: String, etat: Etat },
+    Etat {
+        cle: String,
+        compte_id: String,
+        etat: Etat,
+    },
 }
 
 pub type Emetteur = Arc<dyn Fn(Evenement) + Send + Sync>;
@@ -62,7 +72,11 @@ impl Contexte {
     }
 
     pub fn etat(&self, cle: &str, compte_id: &str, etat: Etat) {
-        self.emettre(Evenement::Etat { cle: cle.into(), compte_id: compte_id.into(), etat });
+        self.emettre(Evenement::Etat {
+            cle: cle.into(),
+            compte_id: compte_id.into(),
+            etat,
+        });
     }
 
     /// Attend `duree`, ou moins si une vérification est demandée.
@@ -136,8 +150,16 @@ pub struct Superviseur {
 
 impl Superviseur {
     pub fn nouveau() -> std::io::Result<Self> {
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("veille").enable_all().build()?;
-        Ok(Superviseur { rt, annuler: CancellationToken::new(), verifier: Arc::new(Notify::new()) })
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("veille")
+            .enable_all()
+            .build()?;
+        Ok(Superviseur {
+            rt,
+            annuler: CancellationToken::new(),
+            verifier: Arc::new(Notify::new()),
+        })
     }
 
     /// (Re)démarre la surveillance avec cette configuration.
@@ -153,18 +175,24 @@ impl Superviseur {
             general: cfg.general.clone(),
         };
         let mut n = 0;
-        for c in cfg.comptes.iter().filter(|c| c.actif && c.valider().is_empty()) {
+        for c in cfg
+            .comptes
+            .iter()
+            .filter(|c| c.actif && c.valider().is_empty())
+        {
             match c.protocole {
                 Protocole::Imap => {
                     for d in c.dossiers_effectifs() {
                         let (c2, ctx2) = (c.clone(), ctx.clone());
-                        self.rt.spawn(async move { crate::imap::surveiller(c2, d, ctx2).await });
+                        self.rt
+                            .spawn(async move { crate::imap::surveiller(c2, d, ctx2).await });
                         n += 1;
                     }
                 }
                 Protocole::Ews => {
                     let (c2, ctx2) = (c.clone(), ctx.clone());
-                    self.rt.spawn(async move { crate::ews::surveiller(c2, ctx2).await });
+                    self.rt
+                        .spawn(async move { crate::ews::surveiller(c2, ctx2).await });
                     n += 1;
                 }
             }

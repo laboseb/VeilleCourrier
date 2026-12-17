@@ -1,7 +1,7 @@
 //! Carillon Windows et annonce vocale (SAPI), dans un fil dédié.
 
-use std::sync::mpsc::{Sender, channel};
 use std::sync::OnceLock;
+use std::sync::mpsc::{Sender, channel};
 
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::Speech::*;
@@ -31,7 +31,11 @@ fn canal() -> &'static std::sync::Mutex<Sender<Annonce>> {
                     let mut voix: Option<ISpVoice> = None;
                     for a in rx {
                         if a.carillon {
-                            let _ = PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+                            let _ = PlaySoundW(
+                                w!("Notification.Default"),
+                                None,
+                                SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+                            );
                         }
                         if !a.voix {
                             continue;
@@ -49,10 +53,17 @@ fn canal() -> &'static std::sync::Mutex<Sender<Annonce>> {
                         let _ = v.SetVolume(a.volume.min(100) as u16);
                         // Langue : 40C = français, 409 = anglais (voix choisie si installée).
                         let lcid = if a.langue == Langue::En { "409" } else { "40C" };
-                        let xml = format!("<voice optional=\"Language={lcid}\">{}</voice>", echapper_xml(&a.texte));
+                        let xml = format!(
+                            "<voice optional=\"Language={lcid}\">{}</voice>",
+                            echapper_xml(&a.texte)
+                        );
                         let drapeaux = (SPF_IS_XML.0 | SPF_PURGEBEFORESPEAK.0) as u32;
                         if v.Speak(&HSTRING::from(xml), drapeaux, None).is_err() {
-                            let _ = v.Speak(&HSTRING::from(a.texte.as_str()), SPF_IS_NOT_XML.0 as u32, None);
+                            let _ = v.Speak(
+                                &HSTRING::from(a.texte.as_str()),
+                                SPF_IS_NOT_XML.0 as u32,
+                                None,
+                            );
                         }
                     }
                 }
@@ -63,7 +74,11 @@ fn canal() -> &'static std::sync::Mutex<Sender<Annonce>> {
 }
 
 fn echapper_xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 /// Joue le carillon et/ou prononce l'annonce, sans bloquer.

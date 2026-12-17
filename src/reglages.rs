@@ -7,8 +7,12 @@ use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, RichText, St
 
 use crate::aide::{self, Bloc};
 use crate::charte::{self, Rgb};
-use crate::config::{self, Auth, Coin, Compte, Config, Cote, ModeExpediteur, ModeProxy, ModeSurveillance, Protocole, StyleAlerte, Theme};
+use crate::config::{
+    self, Auth, Coin, Compte, Config, Cote, ModeExpediteur, ModeProxy, ModeSurveillance, Protocole,
+    StyleAlerte, Theme,
+};
 use crate::lang::{self, Langue, tr, trs};
+use crate::rendu;
 use crate::secrets::{self, Genre};
 use crate::win::systeme;
 
@@ -78,7 +82,11 @@ const IVOIRE: Couleurs = Couleurs {
 static CLAIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn k() -> Couleurs {
-    if CLAIR.load(std::sync::atomic::Ordering::Relaxed) { IVOIRE } else { NUIT }
+    if CLAIR.load(std::sync::atomic::Ordering::Relaxed) {
+        IVOIRE
+    } else {
+        NUIT
+    }
 }
 
 fn est_clair(t: Theme) -> bool {
@@ -163,7 +171,13 @@ impl Edition {
 
     /// Recopie les champs texte dans le compte.
     fn appliquer_textes(&mut self) {
-        let liste = |s: &str, sep: &[char]| s.split(sep).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect::<Vec<_>>();
+        let liste = |s: &str, sep: &[char]| {
+            s.split(sep)
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
         self.compte.dossiers = liste(&self.dossiers, &[',', ';', '\n']);
         self.compte.vip = liste(&self.vip, &['\n', ';']);
         self.compte.ignores = liste(&self.ignores, &['\n', ';']);
@@ -179,7 +193,11 @@ impl Edition {
             r.map_err(|e| e.to_string())?;
         }
         if !self.secret_client.is_empty() {
-            let r = secrets::ecrire(&self.compte.id, Genre::SecretClientOauth, self.secret_client.trim());
+            let r = secrets::ecrire(
+                &self.compte.id,
+                Genre::SecretClientOauth,
+                self.secret_client.trim(),
+            );
             self.secret_client.zeroize();
             r.map_err(|e| e.to_string())?;
         }
@@ -206,23 +224,40 @@ struct Appli {
     fermer_ok: bool,
 }
 
-pub fn lancer(aide: bool) {
-    let Some(_verrou) = systeme::instance_unique("Local\\VeilleCourrier.Reglages") else {
-        // Déjà ouverte : on la met au premier plan.
-        #[cfg(windows)]
-        premier_plan();
-        return;
-    };
+/// Code de sortie : la fenêtre n'a pas pu s'ouvrir (le lanceur réessaie en rendu logiciel).
+pub const SORTIE_ECHEC_GRAPHIQUE: i32 = 2;
+/// Code de sortie : aucune image au bout du délai (pilote bloqué).
+pub const SORTIE_BLOQUE: i32 = 3;
+/// Code de sortie : panique avant l'affichage.
+pub const SORTIE_PANIQUE: i32 = 4;
+
+/// Ouvre la fenêtre des réglages dans ce processus.
+/// Sous Windows, c'est le lanceur (`win::lanceur`) qui l'appelle dans un processus
+/// fils, surveille sa sortie et réessaie en rendu logiciel si besoin.
+pub fn lancer(aide: bool, mode: rendu::Mode) {
+    rendu::installer_relais();
+    crate::journal::info(&format!(
+        "réglages : ouverture de la fenêtre (rendu {mode:?})"
+    ));
+    surveiller_demarrage(mode);
     let ch = Config::charger();
     lang::definir(ch.config.langue);
     let icone = {
         let t = 64usize;
-        let bgra = crate::win::icone::pixels(t, crate::win::icone::Pastille::Couleur(charte::OR_ORANGE), false);
+        let bgra = crate::win::icone::pixels(
+            t,
+            crate::win::icone::Pastille::Couleur(charte::OR_ORANGE),
+            false,
+        );
         let mut rgba = bgra.clone();
         for p in rgba.chunks_exact_mut(4) {
             p.swap(0, 2);
         }
-        egui::IconData { rgba, width: t as u32, height: t as u32 }
+        egui::IconData {
+            rgba,
+            width: t as u32,
+            height: t as u32,
+        }
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -230,6 +265,7 @@ pub fn lancer(aide: bool) {
             .with_inner_size([1000.0, 720.0])
             .with_min_inner_size([780.0, 560.0])
             .with_icon(Arc::new(icone)),
+        wgpu_options: rendu::configuration(mode),
         ..Default::default()
     };
     let avertissement = ch.avertissement.clone();
@@ -263,50 +299,103 @@ pub fn lancer(aide: bool) {
         }),
     );
     if let Err(e) = r {
-        crate::journal::erreur(&format!("réglages : {e}"));
-        systeme::message(
-            "VeilleCourrier",
-            &trs(
-                format!("La fenêtre des réglages n'a pas pu s'ouvrir (affichage graphique indisponible).\n\nDétail : {e}\n\nVous pouvez modifier le fichier :\n{}", config::chemin_config().display()),
-                format!("The settings window could not open (graphics unavailable).\n\nDetail: {e}\n\nYou can edit the file:\n{}", config::chemin_config().display()),
-            ),
-            true,
-        );
+        crate::journal::erreur(&format!("réglages ({mode:?}) : {e}"));
+        if !rendu::premiere_image() {
+            std::process::exit(SORTIE_ECHEC_GRAPHIQUE);
+        }
+        echec(&e.to_string());
     }
+}
+
+/// Message d'échec définitif, avec le chemin du journal.
+pub fn echec(detail: &str) {
+    systeme::message(
+        "VeilleCourrier",
+        &trs(
+            format!(
+                "La fenêtre des réglages n'a pas pu s'ouvrir, y compris en rendu logiciel.\n\nDétail : {detail}\n\nJournal à transmettre :\n{}\n\nVous pouvez aussi modifier le fichier :\n{}",
+                crate::journal::chemin().display(),
+                config::chemin_config().display()
+            ),
+            format!(
+                "The settings window could not open, software rendering included.\n\nDetail: {detail}\n\nLog to send:\n{}\n\nYou can also edit the file:\n{}",
+                crate::journal::chemin().display(),
+                config::chemin_config().display()
+            ),
+        ),
+        true,
+    );
+}
+
+/// Garde-fou : si la fenêtre n'a rien affiché au bout de 20 s (pilote bloqué),
+/// on consigne l'incident et on quitte ; le lanceur passe alors au rendu logiciel.
+fn surveiller_demarrage(mode: rendu::Mode) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        if rendu::premiere_image() {
+            return;
+        }
+        crate::journal::erreur(&format!(
+            "réglages ({mode:?}) : aucune image après 20 s, pilote graphique bloqué"
+        ));
+        std::process::exit(SORTIE_BLOQUE);
+    });
 }
 
 /// Met au premier plan la fenêtre de réglages déjà ouverte.
 #[cfg(windows)]
-fn premier_plan() {
+pub fn premier_plan() -> bool {
+    let mut trouve = false;
     // SAFETY : recherche de fenêtre par titre.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::*;
         for titre in [titre_fenetre(Langue::Fr), titre_fenetre(Langue::En)] {
-            if let Ok(h) = FindWindowW(windows::core::PCWSTR::null(), &windows::core::HSTRING::from(titre))
-                && !h.is_invalid()
+            if let Ok(h) = FindWindowW(
+                windows::core::PCWSTR::null(),
+                &windows::core::HSTRING::from(titre),
+            ) && !h.is_invalid()
             {
                 let _ = ShowWindow(h, SW_RESTORE);
                 let _ = SetForegroundWindow(h);
+                trouve = true;
             }
         }
     }
+    trouve
 }
 
 /// Vérification visuelle hors Windows : onglet, éditeur et résultat de test imposés par variables d'environnement.
 #[cfg(not(windows))]
 fn demo(a: &mut Appli) {
     if let Ok(o) = std::env::var("VC_ONGLET") {
-        a.onglet = Onglet::TOUS.into_iter().find(|x| x.libelle().to_lowercase().starts_with(&o)).unwrap_or(Onglet::Comptes);
+        a.onglet = Onglet::TOUS
+            .into_iter()
+            .find(|x| x.libelle().to_lowercase().starts_with(&o))
+            .unwrap_or(Onglet::Comptes);
     }
     if let Some(c) = a.cfg.comptes.first()
         && let Ok(mut m) = a.tests.lock()
     {
-        m.insert(c.id.clone(), Ok(tr("« INBOX » : 14959 message(s)\nIDLE (alerte immédiate) disponible.", "\"INBOX\": 14959 message(s)\nIDLE (instant alert) available.").into()));
+        m.insert(
+            c.id.clone(),
+            Ok(tr(
+                "« INBOX » : 14959 message(s)\nIDLE (alerte immédiate) disponible.",
+                "\"INBOX\": 14959 message(s)\nIDLE (instant alert) available.",
+            )
+            .into()),
+        );
     }
     if let Some(c) = a.cfg.comptes.get(3)
         && let Ok(mut m) = a.tests.lock()
     {
-        m.insert(c.id.clone(), Err(tr("identification refusée : [AUTHENTICATIONFAILED] Invalid credentials", "sign-in refused: [AUTHENTICATIONFAILED] Invalid credentials").into()));
+        m.insert(
+            c.id.clone(),
+            Err(tr(
+                "identification refusée : [AUTHENTICATIONFAILED] Invalid credentials",
+                "sign-in refused: [AUTHENTICATIONFAILED] Invalid credentials",
+            )
+            .into()),
+        );
     }
     if std::env::var("VC_EDITION").is_ok() {
         a.edition = Some(Edition::nouvelle(Some(0), a.cfg.comptes[0].clone()));
@@ -321,7 +410,11 @@ fn choisir_fichier(enregistrer: bool) -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     {
         let d = rfd::FileDialog::new().add_filter("TOML", &["toml"]);
-        if enregistrer { d.set_file_name("VeilleCourrier.toml").save_file() } else { d.pick_file() }
+        if enregistrer {
+            d.set_file_name("VeilleCourrier.toml").save_file()
+        } else {
+            d.pick_file()
+        }
     }
     #[cfg(not(windows))]
     {
@@ -341,29 +434,55 @@ fn installer_style(ctx: &egui::Context) {
     // Polices Windows (Segoe UI) si présentes, pour un rendu net et familier.
     let mut polices = egui::FontDefinitions::default();
     let dossier = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    let charger = |f: &str| std::fs::read(std::path::Path::new(&dossier).join("Fonts").join(f)).ok();
+    let charger =
+        |f: &str| std::fs::read(std::path::Path::new(&dossier).join("Fonts").join(f)).ok();
     if let Some(d) = charger("segoeui.ttf") {
-        polices.font_data.insert("segoe".into(), Arc::new(egui::FontData::from_owned(d)));
-        polices.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
+        polices
+            .font_data
+            .insert("segoe".into(), Arc::new(egui::FontData::from_owned(d)));
+        polices
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "segoe".into());
     }
     // Symboles (↑ ↓ ● ◆ ✕…) absents de Segoe UI : police de repli Segoe UI Symbol.
     if let Some(d) = charger("seguisym.ttf") {
-        polices.font_data.insert("symboles".into(), Arc::new(egui::FontData::from_owned(d)));
-        let p = polices.families.entry(FontFamily::Proportional).or_default();
-        let rang = if p.first().map(|f| f == "segoe").unwrap_or(false) { 1 } else { 0 };
+        polices
+            .font_data
+            .insert("symboles".into(), Arc::new(egui::FontData::from_owned(d)));
+        let p = polices
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default();
+        let rang = if p.first().map(|f| f == "segoe").unwrap_or(false) {
+            1
+        } else {
+            0
+        };
         p.insert(rang, "symboles".into());
     }
     let titre: Arc<str> = Arc::from("titre");
     let mut famille_titre = Vec::new();
     for f in ["seguisb.ttf", "segoeuib.ttf"] {
         if let Some(d) = charger(f) {
-            polices.font_data.insert("titre".into(), Arc::new(egui::FontData::from_owned(d)));
+            polices
+                .font_data
+                .insert("titre".into(), Arc::new(egui::FontData::from_owned(d)));
             famille_titre.push("titre".to_string());
             break;
         }
     }
-    famille_titre.extend(polices.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
-    polices.families.insert(FontFamily::Name(titre), famille_titre);
+    famille_titre.extend(
+        polices
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    polices
+        .families
+        .insert(FontFamily::Name(titre), famille_titre);
     ctx.set_fonts(polices);
 
     // egui garde un style par thème (clair / sombre) : on règle les deux.
@@ -373,10 +492,16 @@ fn installer_style(ctx: &egui::Context) {
         s.spacing.interact_size.y = 26.0;
         s.spacing.slider_width = 260.0;
         s.spacing.combo_width = 260.0;
-        s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(14.5));
-        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(14.5));
-        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(12.0));
-        s.text_styles.insert(egui::TextStyle::Heading, FontId::new(22.0, FontFamily::Name("titre".into())));
+        s.text_styles
+            .insert(egui::TextStyle::Body, FontId::proportional(14.5));
+        s.text_styles
+            .insert(egui::TextStyle::Button, FontId::proportional(14.5));
+        s.text_styles
+            .insert(egui::TextStyle::Small, FontId::proportional(12.0));
+        s.text_styles.insert(
+            egui::TextStyle::Heading,
+            FontId::new(22.0, FontFamily::Name("titre".into())),
+        );
     };
     ctx.style_mut_of(egui::Theme::Dark, regler);
     ctx.style_mut_of(egui::Theme::Light, regler);
@@ -387,24 +512,44 @@ fn appliquer_theme(ctx: &egui::Context, theme: Theme) {
     let clair = est_clair(theme);
     CLAIR.store(clair, std::sync::atomic::Ordering::Relaxed);
     let c = k();
-    let mut v = if clair { egui::Visuals::light() } else { egui::Visuals::dark() };
+    let mut v = if clair {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
     v.panel_fill = c.fond;
     v.window_fill = c.surface;
     v.window_stroke = Stroke::new(1.0, c.bord);
     v.extreme_bg_color = if clair { Color32::WHITE } else { c.code };
     v.text_edit_bg_color = Some(if clair { Color32::WHITE } else { c.code });
-    v.faint_bg_color = if clair { Color32::from_rgb(0xF5, 0xEF, 0xE1) } else { Color32::from_rgb(0x10, 0x1D, 0x3E) };
+    v.faint_bg_color = if clair {
+        Color32::from_rgb(0xF5, 0xEF, 0xE1)
+    } else {
+        Color32::from_rgb(0x10, 0x1D, 0x3E)
+    };
     v.hyperlink_color = c.or;
     v.override_text_color = Some(c.texte);
-    v.selection.bg_fill = if clair { Color32::from_rgb(0xF2, 0xC9, 0x7E) } else { Color32::from_rgb(0x8A, 0x5E, 0x1C) };
+    v.selection.bg_fill = if clair {
+        Color32::from_rgb(0xF2, 0xC9, 0x7E)
+    } else {
+        Color32::from_rgb(0x8A, 0x5E, 0x1C)
+    };
     v.selection.stroke = Stroke::new(1.0, if clair { c.texte } else { c.or_pale });
     v.warn_fg_color = c.or;
     v.error_fg_color = c.rouge;
     let arrondi = CornerRadius::same(6);
     let (survol, actif, or_trait) = if clair {
-        (Color32::from_rgb(0xF2, 0xEA, 0xD8), Color32::from_rgb(0xEC, 0xDD, 0xBB), Color32::from_rgb(0xC8, 0x91, 0x3A))
+        (
+            Color32::from_rgb(0xF2, 0xEA, 0xD8),
+            Color32::from_rgb(0xEC, 0xDD, 0xBB),
+            Color32::from_rgb(0xC8, 0x91, 0x3A),
+        )
     } else {
-        (c32(charte::NUIT_SURVOL), Color32::from_rgb(0x26, 0x3B, 0x70), c32(charte::OR))
+        (
+            c32(charte::NUIT_SURVOL),
+            Color32::from_rgb(0x26, 0x3B, 0x70),
+            c32(charte::OR),
+        )
     };
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = c.fond;
@@ -412,7 +557,11 @@ fn appliquer_theme(ctx: &egui::Context, theme: Theme) {
     w.noninteractive.bg_stroke = Stroke::new(1.0, c.bord);
     w.noninteractive.fg_stroke = Stroke::new(1.0, c.texte);
     // En ivoire, fond légèrement teinté pour que boutons et rails de curseurs restent visibles.
-    let fond_widget = if clair { Color32::from_rgb(0xF3, 0xEA, 0xD6) } else { c.surface };
+    let fond_widget = if clair {
+        Color32::from_rgb(0xF3, 0xEA, 0xD6)
+    } else {
+        c.surface
+    };
     for (wv, fond, trait_) in [
         (&mut w.inactive, fond_widget, c.bord),
         (&mut w.hovered, survol, Color32::from_rgb(0xC8, 0x91, 0x3A)),
@@ -428,13 +577,22 @@ fn appliquer_theme(ctx: &egui::Context, theme: Theme) {
     w.hovered.fg_stroke = Stroke::new(1.5, if clair { c.texte } else { c.or_pale });
     w.active.fg_stroke = Stroke::new(1.5, c.or);
     // Thème egui forcé : sinon egui suivrait le mode clair/sombre de Windows et ignorerait ces couleurs.
-    ctx.set_theme(if clair { egui::ThemePreference::Light } else { egui::ThemePreference::Dark });
+    ctx.set_theme(if clair {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
+    });
     ctx.set_visuals(v);
 }
 
 fn titre(ui: &mut egui::Ui, t: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(t).family(FontFamily::Name("titre".into())).size(18.0).color(k().or));
+    ui.label(
+        RichText::new(t)
+            .family(FontFamily::Name("titre".into()))
+            .size(18.0)
+            .color(k().or),
+    );
     ui.add_space(2.0);
 }
 
@@ -457,7 +615,11 @@ const OR_BOUTON: Color32 = Color32::from_rgb(0xF2, 0xA9, 0x3B);
 const OR_BOUTON_BORD: Color32 = Color32::from_rgb(0xC8, 0x91, 0x3A);
 
 fn bouton_or(ui: &mut egui::Ui, t: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(t).color(k().sur_or).strong()).fill(OR_BOUTON).stroke(Stroke::new(1.0, OR_BOUTON_BORD)))
+    ui.add(
+        egui::Button::new(RichText::new(t).color(k().sur_or).strong())
+            .fill(OR_BOUTON)
+            .stroke(Stroke::new(1.0, OR_BOUTON_BORD)),
+    )
 }
 
 /// Résultat d'un test : pastille « Test réussi » / « Échec » puis une ligne par information.
@@ -474,7 +636,16 @@ fn resultat_test(ui: &mut egui::Ui, r: &Result<String, String>, retrait: f32) {
             .corner_radius(CornerRadius::same(4))
             .inner_margin(egui::Margin::symmetric(8, 2))
             .show(ui, |ui| {
-                ui.label(RichText::new(if ok { tr("Test réussi", "Test passed") } else { tr("Échec", "Failed") }).size(12.5).strong().color(couleur));
+                ui.label(
+                    RichText::new(if ok {
+                        tr("Test réussi", "Test passed")
+                    } else {
+                        tr("Échec", "Failed")
+                    })
+                    .size(12.5)
+                    .strong()
+                    .color(couleur),
+                );
             });
         ui.vertical(|ui| {
             for l in texte.lines().filter(|l| !l.trim().is_empty()) {
@@ -488,9 +659,20 @@ fn resultat_test(ui: &mut egui::Ui, r: &Result<String, String>, retrait: f32) {
 fn point(ui: &mut egui::Ui, couleur: Rgb, lettre: &str, diametre: f32) {
     let (r, _) = ui.allocate_exact_size(Vec2::splat(diametre), egui::Sense::hover());
     let p = ui.painter();
-    p.circle(r.center(), diametre / 2.0 - 0.5, c32(couleur), Stroke::new(1.5, k().or_pale));
+    p.circle(
+        r.center(),
+        diametre / 2.0 - 0.5,
+        c32(couleur),
+        Stroke::new(1.5, k().or_pale),
+    );
     if !lettre.is_empty() {
-        p.text(r.center(), egui::Align2::CENTER_CENTER, lettre, FontId::proportional(diametre * 0.55), c32(charte::texte_sur(couleur)));
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            lettre,
+            FontId::proportional(diametre * 0.55),
+            c32(charte::texte_sur(couleur)),
+        );
     }
 }
 
@@ -499,17 +681,29 @@ fn logo(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(34.0, 28.0), egui::Sense::hover());
     let p = ui.painter();
     let corps = egui::Rect::from_min_max(r.min + Vec2::new(1.0, 4.0), r.max - Vec2::new(1.0, 2.0));
-    p.rect(corps, CornerRadius::same(4), k().surface, Stroke::new(2.0, k().or), egui::StrokeKind::Inside);
+    p.rect(
+        corps,
+        CornerRadius::same(4),
+        k().surface,
+        Stroke::new(2.0, k().or),
+        egui::StrokeKind::Inside,
+    );
     let a = corps.left_top() + Vec2::new(3.0, 3.0);
     let m = egui::pos2(corps.center().x, corps.center().y + 2.0);
     let b = corps.right_top() + Vec2::new(-3.0, 3.0);
     p.line_segment([a, m], Stroke::new(2.0, k().or));
     p.line_segment([m, b], Stroke::new(2.0, k().or));
-    p.circle(corps.right_bottom() + Vec2::new(-2.0, -2.0), 6.0, c32(charte::OR_ORANGE), Stroke::new(1.5, k().or_pale));
+    p.circle(
+        corps.right_bottom() + Vec2::new(-2.0, -2.0),
+        6.0,
+        c32(charte::OR_ORANGE),
+        Stroke::new(1.5, k().or_pale),
+    );
 }
 
 impl eframe::App for Appli {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        rendu::marquer_premiere_image();
         let ctx = ui.ctx().clone();
         self.surveiller_fermeture(&ctx);
         let t = ctx.input(|i| i.time);
@@ -517,7 +711,13 @@ impl eframe::App for Appli {
             self.verif_resident = t;
             self.resident = systeme::fenetre_resident().is_some();
         }
-        if !self.tests_en_cours.lock().map(|v| v.is_empty()).unwrap_or(true) || self.oauth_en_cours {
+        if !self
+            .tests_en_cours
+            .lock()
+            .map(|v| v.is_empty())
+            .unwrap_or(true)
+            || self.oauth_en_cours
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         } else {
             ctx.request_repaint_after(std::time::Duration::from_secs(2));
@@ -528,7 +728,14 @@ impl eframe::App for Appli {
         {
             self.oauth_en_cours = false;
             self.message = Some(match r {
-                Ok(()) => (tr("Compte OAuth2 connecté : jeton enregistré (chiffré).", "OAuth2 account connected: token stored (encrypted).").into(), false),
+                Ok(()) => (
+                    tr(
+                        "Compte OAuth2 connecté : jeton enregistré (chiffré).",
+                        "OAuth2 account connected: token stored (encrypted).",
+                    )
+                    .into(),
+                    false,
+                ),
                 Err(e) => (format!("OAuth2 : {e}"), true),
             });
         }
@@ -537,8 +744,17 @@ impl eframe::App for Appli {
             ui.horizontal_centered(|ui| {
                 ui.add_space(6.0);
                 logo(ui);
-                ui.label(RichText::new("VeilleCourrier").family(FontFamily::Name("titre".into())).size(24.0).color(k().or));
-                ui.label(RichText::new(format!("v{}", config::VERSION)).size(12.0).color(k().doux));
+                ui.label(
+                    RichText::new("VeilleCourrier")
+                        .family(FontFamily::Name("titre".into()))
+                        .size(24.0)
+                        .color(k().or),
+                );
+                ui.label(
+                    RichText::new(format!("v{}", config::VERSION))
+                        .size(12.0)
+                        .color(k().doux),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(8.0);
                     let avant = self.cfg.langue;
@@ -546,7 +762,9 @@ impl eframe::App for Appli {
                     ui.selectable_value(&mut self.cfg.langue, Langue::Fr, "FR");
                     if self.cfg.langue != avant {
                         lang::definir(self.cfg.langue);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Title(titre_fenetre(self.cfg.langue).into()));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                            titre_fenetre(self.cfg.langue).into(),
+                        ));
                     }
                 });
             });
@@ -559,50 +777,94 @@ impl eframe::App for Appli {
                 if bouton_or(ui, tr("Enregistrer", "Save")).clicked() {
                     self.enregistrer();
                 }
-                if ui.add_enabled(modifie, egui::Button::new(tr("Annuler les modifications", "Discard changes"))).clicked() {
+                if ui
+                    .add_enabled(
+                        modifie,
+                        egui::Button::new(tr("Annuler les modifications", "Discard changes")),
+                    )
+                    .clicked()
+                {
                     self.cfg = self.origine.clone();
                     lang::definir(self.cfg.langue);
                     appliquer_theme(&ctx, self.cfg.affichage.theme);
                     self.edition = None;
                 }
                 if modifie {
-                    ui.label(RichText::new(tr("● modifications non enregistrées", "● unsaved changes")).color(k().or).size(12.5));
+                    ui.label(
+                        RichText::new(tr("● modifications non enregistrées", "● unsaved changes"))
+                            .color(k().or)
+                            .size(12.5),
+                    );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(8.0);
                     if self.resident {
-                        ui.label(RichText::new(tr("● Surveillance active", "● Watching")).color(k().vert));
-                        if ui.button(tr("Aperçu de l'alerte", "Preview alert")).clicked() {
+                        ui.label(
+                            RichText::new(tr("● Surveillance active", "● Watching"))
+                                .color(k().vert),
+                        );
+                        if ui
+                            .button(tr("Aperçu de l'alerte", "Preview alert"))
+                            .clicked()
+                        {
                             self.message = Some(self.apercu());
                         }
                     } else {
-                        if ui.button(tr("Démarrer la surveillance", "Start watching")).clicked() {
+                        if ui
+                            .button(tr("Démarrer la surveillance", "Start watching"))
+                            .clicked()
+                        {
                             systeme::lancer(&[]);
                         }
-                        ui.label(RichText::new(tr("● Surveillance arrêtée", "● Not watching")).color(k().rouge));
+                        ui.label(
+                            RichText::new(tr("● Surveillance arrêtée", "● Not watching"))
+                                .color(k().rouge),
+                        );
                     }
                 });
             });
         });
 
-        egui::Panel::left("onglets").exact_size(178.0).resizable(false).show(ui, |ui| {
-            ui.add_space(10.0);
-            for o in Onglet::TOUS {
-                let choisi = self.onglet == o;
-                let texte = RichText::new(o.libelle()).size(15.5).color(if choisi { k().sur_or } else { k().texte });
-                let b = egui::Button::new(texte)
-                    .fill(if choisi { OR_BOUTON } else { Color32::TRANSPARENT })
-                    .stroke(if choisi { Stroke::new(1.0, OR_BOUTON_BORD) } else { Stroke::NONE })
-                    .min_size(Vec2::new(160.0, 34.0));
-                if ui.add(b).clicked() {
-                    self.onglet = o;
+        egui::Panel::left("onglets")
+            .exact_size(178.0)
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.add_space(10.0);
+                for o in Onglet::TOUS {
+                    let choisi = self.onglet == o;
+                    let texte = RichText::new(o.libelle()).size(15.5).color(if choisi {
+                        k().sur_or
+                    } else {
+                        k().texte
+                    });
+                    let b = egui::Button::new(texte)
+                        .fill(if choisi {
+                            OR_BOUTON
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .stroke(if choisi {
+                            Stroke::new(1.0, OR_BOUTON_BORD)
+                        } else {
+                            Stroke::NONE
+                        })
+                        .min_size(Vec2::new(160.0, 34.0));
+                    if ui.add(b).clicked() {
+                        self.onglet = o;
+                    }
                 }
-            }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.add_space(8.0);
-                ui.label(RichText::new(tr("Aucun contenu de message\nn'est jamais téléchargé.", "No message content\nis ever downloaded.")).size(11.5).color(k().doux));
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(tr(
+                            "Aucun contenu de message\nn'est jamais téléchargé.",
+                            "No message content\nis ever downloaded.",
+                        ))
+                        .size(11.5)
+                        .color(k().doux),
+                    );
+                });
             });
-        });
 
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some((m, err)) = self.message.clone() {
@@ -616,24 +878,26 @@ impl eframe::App for Appli {
                 });
                 ui.add_space(6.0);
             }
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(760.0);
-                match self.onglet {
-                    Onglet::Comptes => {
-                        if self.edition.is_some() {
-                            self.ui_edition(ui);
-                        } else {
-                            self.ui_comptes(ui);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_max_width(760.0);
+                    match self.onglet {
+                        Onglet::Comptes => {
+                            if self.edition.is_some() {
+                                self.ui_edition(ui);
+                            } else {
+                                self.ui_comptes(ui);
+                            }
                         }
+                        Onglet::Affichage => self.ui_affichage(ui),
+                        Onglet::Son => self.ui_son(ui),
+                        Onglet::Silence => self.ui_silence(ui),
+                        Onglet::Confidentialite => self.ui_confidentialite(ui),
+                        Onglet::General => self.ui_general(ui),
+                        Onglet::Aide => ui_aide(ui),
                     }
-                    Onglet::Affichage => self.ui_affichage(ui),
-                    Onglet::Son => self.ui_son(ui),
-                    Onglet::Silence => self.ui_silence(ui),
-                    Onglet::Confidentialite => self.ui_confidentialite(ui),
-                    Onglet::General => self.ui_general(ui),
-                    Onglet::Aide => ui_aide(ui),
-                }
-            });
+                });
         });
 
         self.ui_suppression(&ctx);
@@ -643,7 +907,10 @@ impl eframe::App for Appli {
 
 impl Appli {
     fn surveiller_fermeture(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.fermer_ok && (self.cfg != self.origine || self.edition.is_some()) {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.fermer_ok
+            && (self.cfg != self.origine || self.edition.is_some())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.fermeture = true;
         }
@@ -656,7 +923,10 @@ impl Appli {
         egui::Modal::new(egui::Id::unique("fermeture")).show(ctx, |ui| {
             ui.set_width(420.0);
             titre(ui, tr("Modifications non enregistrées", "Unsaved changes"));
-            ui.label(tr("Voulez-vous enregistrer avant de fermer ?", "Do you want to save before closing?"));
+            ui.label(tr(
+                "Voulez-vous enregistrer avant de fermer ?",
+                "Do you want to save before closing?",
+            ));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if bouton_or(ui, tr("Enregistrer", "Save")).clicked() {
@@ -667,7 +937,10 @@ impl Appli {
                     }
                     self.fermeture = false;
                 }
-                if ui.button(tr("Fermer sans enregistrer", "Close without saving")).clicked() {
+                if ui
+                    .button(tr("Fermer sans enregistrer", "Close without saving"))
+                    .clicked()
+                {
                     self.fermer_ok = true;
                     self.fermeture = false;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -681,7 +954,13 @@ impl Appli {
 
     fn enregistrer(&mut self) -> bool {
         if let Some(c) = self.cfg.comptes.iter().find(|c| !c.valider().is_empty()) {
-            self.message = Some((trs(format!("Le compte « {} » est incomplet.", c.nom), format!("Account \"{}\" is incomplete.", c.nom)), true));
+            self.message = Some((
+                trs(
+                    format!("Le compte « {} » est incomplet.", c.nom),
+                    format!("Account \"{}\" is incomplete.", c.nom),
+                ),
+                true,
+            ));
             return false;
         }
         self.cfg.normaliser();
@@ -693,7 +972,14 @@ impl Appli {
                 crate::journal::activer(self.cfg.general.journal);
                 self.origine = self.cfg.clone();
                 if systeme::poster_resident(systeme::WM_APP_RECHARGER) {
-                    self.message = Some((tr("Réglages enregistrés et appliqués.", "Settings saved and applied.").into(), false));
+                    self.message = Some((
+                        tr(
+                            "Réglages enregistrés et appliqués.",
+                            "Settings saved and applied.",
+                        )
+                        .into(),
+                        false,
+                    ));
                 } else {
                     self.message = Some((
                         tr("Réglages enregistrés. La surveillance n'est pas lancée : cliquez sur « Démarrer la surveillance ».", "Settings saved. Watching is not running: click \"Start watching\".").into(),
@@ -703,7 +989,10 @@ impl Appli {
                 true
             }
             Err(e) => {
-                self.message = Some((format!("{} {e}", tr("Enregistrement impossible :", "Cannot save:")), true));
+                self.message = Some((
+                    format!("{} {e}", tr("Enregistrement impossible :", "Cannot save:")),
+                    true,
+                ));
                 false
             }
         }
@@ -713,14 +1002,21 @@ impl Appli {
 
     fn ui_comptes(&mut self, ui: &mut egui::Ui) {
         titre(ui, tr("Comptes surveillés", "Watched accounts"));
-        note(ui, tr(
-            "Chaque compte a sa couleur. Un clic sur une alerte ouvre la messagerie du compte.",
-            "Each account has its own colour. Clicking an alert opens that account's mailbox.",
-        ));
+        note(
+            ui,
+            tr(
+                "Chaque compte a sa couleur. Un clic sur une alerte ouvre la messagerie du compte.",
+                "Each account has its own colour. Clicking an alert opens that account's mailbox.",
+            ),
+        );
         ui.add_space(8.0);
         if self.cfg.comptes.is_empty() {
             encadre(ui, |ui| {
-                ui.label(RichText::new(tr("Ajoutez votre premier compte", "Add your first account")).color(k().or_pale).size(16.0));
+                ui.label(
+                    RichText::new(tr("Ajoutez votre premier compte", "Add your first account"))
+                        .color(k().or_pale)
+                        .size(16.0),
+                );
                 ui.label(tr(
                     "Choisissez le fournisseur : serveur, port et couleur sont préremplis. Pensez au mot de passe d'application (voir l'onglet Aide).",
                     "Choose the provider: server, port and colour are filled in. Remember the app password (see the Help tab).",
@@ -729,13 +1025,24 @@ impl Appli {
             ui.add_space(8.0);
         }
         let resultats = self.tests.lock().map(|m| m.clone()).unwrap_or_default();
-        let en_cours = self.tests_en_cours.lock().map(|v| v.clone()).unwrap_or_default();
+        let en_cours = self
+            .tests_en_cours
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_default();
         let mut action: Option<(usize, &str)> = None;
         let n = self.cfg.comptes.len();
         for (i, c) in self.cfg.comptes.iter_mut().enumerate() {
             egui::Frame::new()
                 .fill(k().surface)
-                .stroke(Stroke::new(1.0, if c.actif { k().bord } else { k().bord.gamma_multiply(0.5) }))
+                .stroke(Stroke::new(
+                    1.0,
+                    if c.actif {
+                        k().bord
+                    } else {
+                        k().bord.gamma_multiply(0.5)
+                    },
+                ))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(14, 12))
                 .show(ui, |ui| {
@@ -747,26 +1054,56 @@ impl Appli {
                         ui.add_space(4.0);
                         // Nom tronqué (…) pour ne jamais passer sous les boutons.
                         let place = (ui.available_width() - 480.0).max(90.0);
-                        ui.allocate_ui_with_layout(Vec2::new(place, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.set_max_width(place);
-                            let mut nom = RichText::new(&c.nom).strong().size(17.0).color(if c.actif { k().or_pale } else { k().doux });
-                            if !c.actif {
-                                nom = nom.italics();
-                            }
-                            ui.add(egui::Label::new(nom).truncate()).on_hover_text(&c.nom);
-                        });
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(place, 32.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_max_width(place);
+                                let mut nom = RichText::new(&c.nom)
+                                    .strong()
+                                    .size(17.0)
+                                    .color(if c.actif { k().or_pale } else { k().doux });
+                                if !c.actif {
+                                    nom = nom.italics();
+                                }
+                                ui.add(egui::Label::new(nom).truncate())
+                                    .on_hover_text(&c.nom);
+                            },
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(tr("Supprimer", "Delete")).on_hover_text(tr("Supprimer ce compte", "Delete this account")).clicked() {
+                            if ui
+                                .button(tr("Supprimer", "Delete"))
+                                .on_hover_text(tr("Supprimer ce compte", "Delete this account"))
+                                .clicked()
+                            {
                                 action = Some((i, "suppr"));
                             }
-                            if ui.add_enabled(i + 1 < n, egui::Button::new("↓")).on_hover_text(tr("Descendre", "Move down")).clicked() {
+                            if ui
+                                .add_enabled(i + 1 < n, egui::Button::new("↓"))
+                                .on_hover_text(tr("Descendre", "Move down"))
+                                .clicked()
+                            {
                                 action = Some((i, "bas"));
                             }
-                            if ui.add_enabled(i > 0, egui::Button::new("↑")).on_hover_text(tr("Monter", "Move up")).clicked() {
+                            if ui
+                                .add_enabled(i > 0, egui::Button::new("↑"))
+                                .on_hover_text(tr("Monter", "Move up"))
+                                .clicked()
+                            {
                                 action = Some((i, "haut"));
                             }
                             let teste = en_cours.contains(&c.id);
-                            if ui.add_enabled(!teste, egui::Button::new(if teste { tr("Test…", "Testing…") } else { tr("Tester", "Test") })).clicked() {
+                            if ui
+                                .add_enabled(
+                                    !teste,
+                                    egui::Button::new(if teste {
+                                        tr("Test…", "Testing…")
+                                    } else {
+                                        tr("Tester", "Test")
+                                    }),
+                                )
+                                .clicked()
+                            {
                                 action = Some((i, "tester"));
                             }
                             if bouton_or(ui, tr("Modifier", "Edit")).clicked() {
@@ -780,7 +1117,10 @@ impl Appli {
                     // Ligne 2 : description, sous le nom.
                     let f = config::fournisseur(&c.fournisseur);
                     let mode = match (c.protocole, c.mode) {
-                        (Protocole::Ews, _) | (_, ModeSurveillance::Releve) => trs(format!("relève {} s", c.intervalle()), format!("polling {} s", c.intervalle())),
+                        (Protocole::Ews, _) | (_, ModeSurveillance::Releve) => trs(
+                            format!("relève {} s", c.intervalle()),
+                            format!("polling {} s", c.intervalle()),
+                        ),
                         _ => tr("immédiate (IDLE)", "instant (IDLE)").into(),
                     };
                     let mut parties = vec![f.nom.to_string()];
@@ -813,13 +1153,17 @@ impl Appli {
                     let c = self.cfg.comptes[i].clone();
                     self.lancer_test(c);
                 }
-                "modifier" => self.edition = Some(Edition::nouvelle(Some(i), self.cfg.comptes[i].clone())),
+                "modifier" => {
+                    self.edition = Some(Edition::nouvelle(Some(i), self.cfg.comptes[i].clone()))
+                }
                 _ => {}
             }
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("Ajouter un compte :", "Add an account:")).color(k().or_pale));
+            ui.label(
+                RichText::new(tr("Ajouter un compte :", "Add an account:")).color(k().or_pale),
+            );
             let mut choix: Option<&'static config::Fournisseur> = None;
             egui::ComboBox::from_id_salt("ajout")
                 .selected_text(tr("Choisir le fournisseur…", "Choose the provider…"))
@@ -893,24 +1237,38 @@ impl Appli {
 
     fn ui_edition(&mut self, ui: &mut egui::Ui) {
         let general = self.cfg.general.clone();
-        let Some(ed) = self.edition.as_mut() else { return };
+        let Some(ed) = self.edition.as_mut() else {
+            return;
+        };
         let mut fin: Option<bool> = None;
         let mut test: Option<Compte> = None;
         let mut oauth: Option<Compte> = None;
 
-        titre(ui, if ed.index.is_some() { tr("Modifier le compte", "Edit account") } else { tr("Nouveau compte", "New account") });
+        titre(
+            ui,
+            if ed.index.is_some() {
+                tr("Modifier le compte", "Edit account")
+            } else {
+                tr("Nouveau compte", "New account")
+            },
+        );
         let c = &mut ed.compte;
         let f = config::fournisseur(&c.fournisseur);
         ui.horizontal(|ui| {
             ui.label(tr("Fournisseur", "Provider"));
             let mut nouveau: Option<&'static config::Fournisseur> = None;
-            egui::ComboBox::from_id_salt("fournisseur").selected_text(f.nom).width(300.0).show_ui(ui, |ui| {
-                for p in config::FOURNISSEURS {
-                    if ui.selectable_label(p.cle == c.fournisseur, p.nom).clicked() && p.cle != c.fournisseur {
-                        nouveau = Some(p);
+            egui::ComboBox::from_id_salt("fournisseur")
+                .selected_text(f.nom)
+                .width(300.0)
+                .show_ui(ui, |ui| {
+                    for p in config::FOURNISSEURS {
+                        if ui.selectable_label(p.cle == c.fournisseur, p.nom).clicked()
+                            && p.cle != c.fournisseur
+                        {
+                            nouveau = Some(p);
+                        }
                     }
-                }
-            });
+                });
             if let Some(p) = nouveau {
                 let modele = p.nouveau_compte();
                 c.fournisseur = modele.fournisseur;
@@ -933,184 +1291,320 @@ impl Appli {
         });
         ui.add_space(6.0);
 
-        egui::Grid::new("edition").num_columns(2).spacing([14.0, 10.0]).show(ui, |ui| {
-            ui.label(tr("Nom affiché", "Display name"));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut c.nom).desired_width(260.0).hint_text(tr("Gmail perso", "Personal Gmail")));
-                ui.checkbox(&mut c.actif, tr("Compte actif", "Account on"));
-            });
-            ui.end_row();
-
-            match c.protocole {
-                Protocole::Imap => {
-                    ui.label(tr("Serveur IMAP", "IMAP server"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut c.hote).desired_width(260.0).hint_text("imap.exemple.fr"));
-                        ui.label(tr("Port", "Port"));
-                        ui.add(egui::DragValue::new(&mut c.port).range(1..=65535));
-                        note(ui, tr("TLS obligatoire", "TLS required"));
-                    });
-                    ui.end_row();
-                }
-                Protocole::Ews => {
-                    ui.label(tr("URL EWS", "EWS URL"));
-                    ui.add(egui::TextEdit::singleline(&mut c.ews_url).desired_width(460.0).hint_text("https://msg.exemple.fr/EWS/Exchange.asmx"));
-                    ui.end_row();
-                }
-            }
-
-            ui.label(tr("Identification", "Sign-in"));
-            let choix: &[Auth] = match c.protocole {
-                Protocole::Imap => &[Auth::MotDePasse, Auth::OauthGoogle, Auth::OauthMicrosoft],
-                Protocole::Ews => &[Auth::Windows, Auth::MotDePasse],
-            };
-            if !choix.contains(&c.auth) {
-                c.auth = choix[0];
-            }
-            egui::ComboBox::from_id_salt("auth").selected_text(c.auth.libelle()).width(300.0).show_ui(ui, |ui| {
-                for a in choix {
-                    ui.selectable_value(&mut c.auth, *a, a.libelle());
-                }
-            });
-            ui.end_row();
-
-            if c.auth != Auth::Windows {
-                ui.label(tr("Identifiant", "User name"));
-                ui.add(egui::TextEdit::singleline(&mut c.utilisateur).desired_width(300.0).hint_text(if c.protocole == Protocole::Ews {
-                    "DOMAINE\\compte"
-                } else {
-                    "prenom.nom@exemple.fr"
-                }));
-                ui.end_row();
-            }
-
-            if c.auth == Auth::MotDePasse {
-                ui.label(tr("Mot de passe d'application", "App password"));
-                let existe = secrets::existe(&c.id, Genre::MotDePasse);
+        egui::Grid::new("edition")
+            .num_columns(2)
+            .spacing([14.0, 10.0])
+            .show(ui, |ui| {
+                ui.label(tr("Nom affiché", "Display name"));
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut ed.mdp)
-                            .password(true)
+                        egui::TextEdit::singleline(&mut c.nom)
                             .desired_width(260.0)
-                            .hint_text(if existe { tr("•••••• enregistré (laisser vide)", "•••••• stored (leave empty)") } else { tr("à saisir", "enter it") }),
+                            .hint_text(tr("Gmail perso", "Personal Gmail")),
                     );
-                    if existe && ui.small_button(tr("Effacer", "Clear")).clicked() {
-                        secrets::supprimer(&c.id, Genre::MotDePasse);
-                    }
-                    note(ui, tr("chiffré DPAPI, jamais réaffiché", "DPAPI-encrypted, never shown again"));
+                    ui.checkbox(&mut c.actif, tr("Compte actif", "Account on"));
                 });
                 ui.end_row();
-            }
 
-            if c.auth.est_oauth() {
-                ui.label(tr("ID d'application (client)", "Application (client) ID"));
-                ui.add(egui::TextEdit::singleline(&mut c.oauth_client_id).desired_width(420.0));
+                match c.protocole {
+                    Protocole::Imap => {
+                        ui.label(tr("Serveur IMAP", "IMAP server"));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut c.hote)
+                                    .desired_width(260.0)
+                                    .hint_text("imap.exemple.fr"),
+                            );
+                            ui.label(tr("Port", "Port"));
+                            ui.add(egui::DragValue::new(&mut c.port).range(1..=65535));
+                            note(ui, tr("TLS obligatoire", "TLS required"));
+                        });
+                        ui.end_row();
+                    }
+                    Protocole::Ews => {
+                        ui.label(tr("URL EWS", "EWS URL"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut c.ews_url)
+                                .desired_width(460.0)
+                                .hint_text("https://msg.exemple.fr/EWS/Exchange.asmx"),
+                        );
+                        ui.end_row();
+                    }
+                }
+
+                ui.label(tr("Identification", "Sign-in"));
+                let choix: &[Auth] = match c.protocole {
+                    Protocole::Imap => &[Auth::MotDePasse, Auth::OauthGoogle, Auth::OauthMicrosoft],
+                    Protocole::Ews => &[Auth::Windows, Auth::MotDePasse],
+                };
+                if !choix.contains(&c.auth) {
+                    c.auth = choix[0];
+                }
+                egui::ComboBox::from_id_salt("auth")
+                    .selected_text(c.auth.libelle())
+                    .width(300.0)
+                    .show_ui(ui, |ui| {
+                        for a in choix {
+                            ui.selectable_value(&mut c.auth, *a, a.libelle());
+                        }
+                    });
                 ui.end_row();
-                if c.auth == Auth::OauthGoogle {
-                    ui.label(tr("Code secret du client", "Client secret"));
-                    let existe = secrets::existe(&c.id, Genre::SecretClientOauth);
+
+                if c.auth != Auth::Windows {
+                    ui.label(tr("Identifiant", "User name"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut ed.secret_client)
-                            .password(true)
+                        egui::TextEdit::singleline(&mut c.utilisateur)
                             .desired_width(300.0)
-                            .hint_text(if existe { tr("•••••• enregistré", "•••••• stored") } else { "GOCSPX-…" }),
+                            .hint_text(if c.protocole == Protocole::Ews {
+                                "DOMAINE\\compte"
+                            } else {
+                                "prenom.nom@exemple.fr"
+                            }),
                     );
                     ui.end_row();
-                } else {
-                    ui.label(tr("Locataire", "Tenant"));
+                }
+
+                if c.auth == Auth::MotDePasse {
+                    ui.label(tr("Mot de passe d'application", "App password"));
+                    let existe = secrets::existe(&c.id, Genre::MotDePasse);
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut c.oauth_tenant).desired_width(200.0));
-                        note(ui, tr("consumers = compte personnel", "consumers = personal account"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut ed.mdp)
+                                .password(true)
+                                .desired_width(260.0)
+                                .hint_text(if existe {
+                                    tr(
+                                        "•••••• enregistré (laisser vide)",
+                                        "•••••• stored (leave empty)",
+                                    )
+                                } else {
+                                    tr("à saisir", "enter it")
+                                }),
+                        );
+                        if existe && ui.small_button(tr("Effacer", "Clear")).clicked() {
+                            secrets::supprimer(&c.id, Genre::MotDePasse);
+                        }
+                        note(
+                            ui,
+                            tr(
+                                "chiffré DPAPI, jamais réaffiché",
+                                "DPAPI-encrypted, never shown again",
+                            ),
+                        );
                     });
                     ui.end_row();
                 }
-                ui.label("");
-                ui.horizontal(|ui| {
-                    let connecte = secrets::existe(&c.id, Genre::JetonRenouvellement);
-                    if bouton_or(ui, tr("Se connecter dans le navigateur…", "Sign in with the browser…")).clicked() {
-                        oauth = Some(c.clone());
-                    }
-                    if self.oauth_en_cours {
-                        ui.spinner();
-                        note(ui, tr("en attente du navigateur (5 min max)…", "waiting for the browser (5 min max)…"));
-                    } else if connecte {
-                        ui.label(RichText::new(tr("✔ connecté", "✔ connected")).color(k().vert));
+
+                if c.auth.est_oauth() {
+                    ui.label(tr("ID d'application (client)", "Application (client) ID"));
+                    ui.add(egui::TextEdit::singleline(&mut c.oauth_client_id).desired_width(420.0));
+                    ui.end_row();
+                    if c.auth == Auth::OauthGoogle {
+                        ui.label(tr("Code secret du client", "Client secret"));
+                        let existe = secrets::existe(&c.id, Genre::SecretClientOauth);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut ed.secret_client)
+                                .password(true)
+                                .desired_width(300.0)
+                                .hint_text(if existe {
+                                    tr("•••••• enregistré", "•••••• stored")
+                                } else {
+                                    "GOCSPX-…"
+                                }),
+                        );
+                        ui.end_row();
                     } else {
-                        ui.label(RichText::new(tr("non connecté", "not connected")).color(k().doux));
+                        ui.label(tr("Locataire", "Tenant"));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut c.oauth_tenant)
+                                    .desired_width(200.0),
+                            );
+                            note(
+                                ui,
+                                tr(
+                                    "consumers = compte personnel",
+                                    "consumers = personal account",
+                                ),
+                            );
+                        });
+                        ui.end_row();
                     }
-                });
-                ui.end_row();
-            }
+                    ui.label("");
+                    ui.horizontal(|ui| {
+                        let connecte = secrets::existe(&c.id, Genre::JetonRenouvellement);
+                        if bouton_or(
+                            ui,
+                            tr(
+                                "Se connecter dans le navigateur…",
+                                "Sign in with the browser…",
+                            ),
+                        )
+                        .clicked()
+                        {
+                            oauth = Some(c.clone());
+                        }
+                        if self.oauth_en_cours {
+                            ui.spinner();
+                            note(
+                                ui,
+                                tr(
+                                    "en attente du navigateur (5 min max)…",
+                                    "waiting for the browser (5 min max)…",
+                                ),
+                            );
+                        } else if connecte {
+                            ui.label(
+                                RichText::new(tr("✔ connecté", "✔ connected")).color(k().vert),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(tr("non connecté", "not connected")).color(k().doux),
+                            );
+                        }
+                    });
+                    ui.end_row();
+                }
 
-            ui.label(tr("Couleur et lettre", "Colour and letter"));
-            ui.horizontal(|ui| {
-                let mut rgb = c.rgb();
-                if ui.color_edit_button_srgb(&mut rgb).changed() {
-                    c.couleur = config::couleur_hex(rgb);
-                }
-                for n in NUANCIER {
-                    let (r, rep) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::click());
-                    let choisi = c.rgb() == n;
-                    ui.painter().circle(r.center(), 9.0, c32(n), Stroke::new(if choisi { 2.5 } else { 1.0 }, if choisi { k().or } else { k().bord }));
-                    if rep.clicked() {
-                        c.couleur = config::couleur_hex(n);
-                    }
-                }
-                ui.add(egui::TextEdit::singleline(&mut c.lettre).desired_width(28.0).char_limit(1));
-                point(ui, c.rgb(), &c.lettre_affichee(), 24.0);
-            });
-            ui.end_row();
-
-            ui.label(tr("Surveillance", "Watching"));
-            ui.horizontal(|ui| {
-                if c.protocole == Protocole::Imap {
-                    ui.radio_value(&mut c.mode, ModeSurveillance::Push, tr("Immédiate (IDLE, recommandé)", "Instant (IDLE, recommended)"));
-                    ui.radio_value(&mut c.mode, ModeSurveillance::Releve, tr("Relève toutes les", "Poll every"));
-                } else {
-                    ui.label(tr("Relève toutes les", "Poll every"));
-                }
-                if c.protocole == Protocole::Ews || c.mode == ModeSurveillance::Releve {
-                    ui.add(egui::DragValue::new(&mut c.intervalle_s).range(30..=3600).suffix(" s"));
-                }
-            });
-            ui.end_row();
-
-            if c.protocole == Protocole::Imap {
-                ui.label(tr("Dossiers", "Folders"));
+                ui.label(tr("Couleur et lettre", "Colour and letter"));
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut ed.dossiers).desired_width(300.0).hint_text("INBOX"));
-                    note(ui, tr("séparés par des virgules (5 max)", "comma-separated (5 max)"));
+                    let mut rgb = c.rgb();
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        c.couleur = config::couleur_hex(rgb);
+                    }
+                    for n in NUANCIER {
+                        let (r, rep) =
+                            ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::click());
+                        let choisi = c.rgb() == n;
+                        ui.painter().circle(
+                            r.center(),
+                            9.0,
+                            c32(n),
+                            Stroke::new(
+                                if choisi { 2.5 } else { 1.0 },
+                                if choisi { k().or } else { k().bord },
+                            ),
+                        );
+                        if rep.clicked() {
+                            c.couleur = config::couleur_hex(n);
+                        }
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut c.lettre)
+                            .desired_width(28.0)
+                            .char_limit(1),
+                    );
+                    point(ui, c.rgb(), &c.lettre_affichee(), 24.0);
                 });
                 ui.end_row();
-            }
 
-            ui.label(tr("Ouvrir au clic", "Open on click"));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut c.ouvrir).desired_width(340.0).hint_text("https://… ou outlook.exe"));
-                if !f.webmail.is_empty() && ui.small_button(tr("Par défaut", "Default")).clicked() {
-                    c.ouvrir = f.webmail.into();
+                ui.label(tr("Surveillance", "Watching"));
+                ui.horizontal(|ui| {
+                    if c.protocole == Protocole::Imap {
+                        ui.radio_value(
+                            &mut c.mode,
+                            ModeSurveillance::Push,
+                            tr(
+                                "Immédiate (IDLE, recommandé)",
+                                "Instant (IDLE, recommended)",
+                            ),
+                        );
+                        ui.radio_value(
+                            &mut c.mode,
+                            ModeSurveillance::Releve,
+                            tr("Relève toutes les", "Poll every"),
+                        );
+                    } else {
+                        ui.label(tr("Relève toutes les", "Poll every"));
+                    }
+                    if c.protocole == Protocole::Ews || c.mode == ModeSurveillance::Releve {
+                        ui.add(
+                            egui::DragValue::new(&mut c.intervalle_s)
+                                .range(30..=3600)
+                                .suffix(" s"),
+                        );
+                    }
+                });
+                ui.end_row();
+
+                if c.protocole == Protocole::Imap {
+                    ui.label(tr("Dossiers", "Folders"));
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut ed.dossiers)
+                                .desired_width(300.0)
+                                .hint_text("INBOX"),
+                        );
+                        note(
+                            ui,
+                            tr(
+                                "séparés par des virgules (5 max)",
+                                "comma-separated (5 max)",
+                            ),
+                        );
+                    });
+                    ui.end_row();
                 }
-            });
-            ui.end_row();
 
-            ui.label(tr("Annonce vocale", "Voice announcement"));
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut c.annonce, tr("pour ce compte, nom prononcé :", "for this account, spoken name:"));
-                ui.add(egui::TextEdit::singleline(&mut c.nom_annonce).desired_width(200.0).hint_text(c.nom.clone()));
-            });
-            ui.end_row();
+                ui.label(tr("Ouvrir au clic", "Open on click"));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut c.ouvrir)
+                            .desired_width(340.0)
+                            .hint_text("https://… ou outlook.exe"),
+                    );
+                    if !f.webmail.is_empty()
+                        && ui.small_button(tr("Par défaut", "Default")).clicked()
+                    {
+                        c.ouvrir = f.webmail.into();
+                    }
+                });
+                ui.end_row();
 
-            ui.label(tr("Expéditeurs importants", "Important senders"));
-            ui.vertical(|ui| {
-                ui.add(egui::TextEdit::multiline(&mut ed.vip).desired_rows(2).desired_width(420.0).hint_text("@societe-exemple.fr\nchef@exemple.fr"));
-                ui.checkbox(&mut c.vip_seulement, tr("Signaler seulement les expéditeurs importants", "Only report important senders"));
-            });
-            ui.end_row();
+                ui.label(tr("Annonce vocale", "Voice announcement"));
+                ui.horizontal(|ui| {
+                    ui.checkbox(
+                        &mut c.annonce,
+                        tr(
+                            "pour ce compte, nom prononcé :",
+                            "for this account, spoken name:",
+                        ),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut c.nom_annonce)
+                            .desired_width(200.0)
+                            .hint_text(c.nom.clone()),
+                    );
+                });
+                ui.end_row();
 
-            ui.label(tr("Ignorer", "Ignore"));
-            ui.add(egui::TextEdit::multiline(&mut ed.ignores).desired_rows(2).desired_width(420.0).hint_text("newsletter\n@pub.exemple.com"));
-            ui.end_row();
-        });
+                ui.label(tr("Expéditeurs importants", "Important senders"));
+                ui.vertical(|ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut ed.vip)
+                            .desired_rows(2)
+                            .desired_width(420.0)
+                            .hint_text("@societe-exemple.fr\nchef@exemple.fr"),
+                    );
+                    ui.checkbox(
+                        &mut c.vip_seulement,
+                        tr(
+                            "Signaler seulement les expéditeurs importants",
+                            "Only report important senders",
+                        ),
+                    );
+                });
+                ui.end_row();
+
+                ui.label(tr("Ignorer", "Ignore"));
+                ui.add(
+                    egui::TextEdit::multiline(&mut ed.ignores)
+                        .desired_rows(2)
+                        .desired_width(420.0)
+                        .hint_text("newsletter\n@pub.exemple.com"),
+                );
+                ui.end_row();
+            });
 
         if !ed.erreurs.is_empty() {
             ui.add_space(6.0);
@@ -1118,7 +1612,12 @@ impl Appli {
                 ui.label(RichText::new(format!("✖ {e}")).color(k().rouge));
             }
         }
-        if let Some(r) = self.tests.lock().ok().and_then(|m| m.get(&ed.compte.id).cloned()) {
+        if let Some(r) = self
+            .tests
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&ed.compte.id).cloned())
+        {
             ui.add_space(6.0);
             resultat_test(ui, &r, 0.0);
         }
@@ -1130,10 +1629,17 @@ impl Appli {
             if ui.button(tr("Annuler", "Cancel")).clicked() {
                 fin = Some(false);
             }
-            let teste = self.tests_en_cours.lock().map(|v| v.contains(&ed.compte.id)).unwrap_or(false);
+            let teste = self
+                .tests_en_cours
+                .lock()
+                .map(|v| v.contains(&ed.compte.id))
+                .unwrap_or(false);
             if teste {
                 ui.spinner();
-            } else if ui.button(tr("Tester la connexion", "Test the connection")).clicked() {
+            } else if ui
+                .button(tr("Tester la connexion", "Test the connection"))
+                .clicked()
+            {
                 test = Some(ed.compte.clone());
             }
         });
@@ -1142,7 +1648,10 @@ impl Appli {
         if test.is_some() || oauth.is_some() || fin == Some(true) {
             ed.appliquer_textes();
             if let Err(e) = ed.enregistrer_secrets() {
-                ed.erreurs = vec![format!("{} {e}", tr("Secret non enregistré :", "Secret not stored:"))];
+                ed.erreurs = vec![format!(
+                    "{} {e}",
+                    tr("Secret non enregistré :", "Secret not stored:")
+                )];
                 return;
             }
         }
@@ -1158,10 +1667,20 @@ impl Appli {
         }
         match fin {
             Some(true) => {
-                let Some(ed) = self.edition.as_mut() else { return };
+                let Some(ed) = self.edition.as_mut() else {
+                    return;
+                };
                 ed.erreurs = ed.compte.valider();
-                if ed.compte.auth == Auth::MotDePasse && !secrets::existe(&ed.compte.id, Genre::MotDePasse) {
-                    ed.erreurs.push(tr("Saisissez le mot de passe d'application.", "Enter the app password.").into());
+                if ed.compte.auth == Auth::MotDePasse
+                    && !secrets::existe(&ed.compte.id, Genre::MotDePasse)
+                {
+                    ed.erreurs.push(
+                        tr(
+                            "Saisissez le mot de passe d'application.",
+                            "Enter the app password.",
+                        )
+                        .into(),
+                    );
                 }
                 if ed.erreurs.is_empty()
                     && let Some(ed) = self.edition.take()
@@ -1170,7 +1689,14 @@ impl Appli {
                         Some(i) if i < self.cfg.comptes.len() => self.cfg.comptes[i] = ed.compte,
                         _ => self.cfg.comptes.push(ed.compte),
                     }
-                    self.message = Some((tr("Compte validé. Cliquez sur « Enregistrer » pour l'appliquer.", "Account accepted. Click \"Save\" to apply it.").into(), false));
+                    self.message = Some((
+                        tr(
+                            "Compte validé. Cliquez sur « Enregistrer » pour l'appliquer.",
+                            "Account accepted. Click \"Save\" to apply it.",
+                        )
+                        .into(),
+                        false,
+                    ));
                 }
             }
             Some(false) => self.edition = None,
@@ -1183,13 +1709,21 @@ impl Appli {
             return;
         }
         if c.oauth_client_id.trim().is_empty() {
-            self.message = Some((tr("Indiquez d'abord l'ID d'application.", "Enter the application ID first.").into(), true));
+            self.message = Some((
+                tr(
+                    "Indiquez d'abord l'ID d'application.",
+                    "Enter the application ID first.",
+                )
+                .into(),
+                true,
+            ));
             return;
         }
         self.oauth_en_cours = true;
         let sortie = self.oauth.clone();
         std::thread::spawn(move || {
-            let r = crate::oauth::connexion_interactive(&c, &general, systeme::ouvrir).map_err(|e| format!("{e:#}"));
+            let r = crate::oauth::connexion_interactive(&c, &general, systeme::ouvrir)
+                .map_err(|e| format!("{e:#}"));
             if let Ok(mut o) = sortie.lock() {
                 *o = Some(r);
             }
@@ -1206,31 +1740,52 @@ impl Appli {
         }
         ui.add_space(4.0);
         encadre(ui, |ui| match a.style {
-            StyleAlerte::Coin => note(ui, tr(
-                "La carte apparaît dans le coin choisi puis disparaît seule après la durée réglée.",
-                "The card appears in the chosen corner, then disappears by itself after the set time.",
-            )),
+            StyleAlerte::Coin => note(
+                ui,
+                tr(
+                    "La carte apparaît dans le coin choisi puis disparaît seule après la durée réglée.",
+                    "The card appears in the chosen corner, then disappears by itself after the set time.",
+                ),
+            ),
             StyleAlerte::Flottante => {
-                note(ui, tr(
-                    "Faites glisser la carte par son en-tête doré : sa position est mémorisée. Tant qu'elle n'a pas été déplacée, elle s'affiche dans le coin choisi.",
-                    "Drag the card by its gold header: its position is remembered. Until it has been moved, it shows in the chosen corner.",
-                ));
+                note(
+                    ui,
+                    tr(
+                        "Faites glisser la carte par son en-tête doré : sa position est mémorisée. Tant qu'elle n'a pas été déplacée, elle s'affiche dans le coin choisi.",
+                        "Drag the card by its gold header: its position is remembered. Until it has been moved, it shows in the chosen corner.",
+                    ),
+                );
                 ui.horizontal(|ui| {
                     match a.flottante_x.zip(a.flottante_y) {
-                        Some((x, y)) => note(ui, &trs(format!("Position mémorisée : {x}, {y}"), format!("Remembered position: {x}, {y}"))),
-                        None => note(ui, tr("Aucune position mémorisée.", "No remembered position.")),
+                        Some((x, y)) => note(
+                            ui,
+                            &trs(
+                                format!("Position mémorisée : {x}, {y}"),
+                                format!("Remembered position: {x}, {y}"),
+                            ),
+                        ),
+                        None => note(
+                            ui,
+                            tr("Aucune position mémorisée.", "No remembered position."),
+                        ),
                     }
-                    if ui.small_button(tr("Réinitialiser la position", "Reset position")).clicked() {
+                    if ui
+                        .small_button(tr("Réinitialiser la position", "Reset position"))
+                        .clicked()
+                    {
                         a.flottante_x = None;
                         a.flottante_y = None;
                     }
                 });
             }
             StyleAlerte::Laterale => {
-                note(ui, tr(
-                    "Un liseré bleu nuit et or reste au bord de l'écran. Une marque de couleur y apparaît pour chaque compte ayant du nouveau. Poussez la souris contre le bord : le volet s'ouvre après le délai choisi, puis se replie quand la souris s'éloigne. Un simple passage ne l'ouvre pas.",
-                    "A midnight blue and gold strip stays at the screen edge. A colour mark appears on it for each account with new mail. Push the mouse against the edge: the panel opens after the chosen delay, then folds away when the mouse leaves. Merely passing over does not open it.",
-                ));
+                note(
+                    ui,
+                    tr(
+                        "Un liseré bleu nuit et or reste au bord de l'écran. Une marque de couleur y apparaît pour chaque compte ayant du nouveau. Poussez la souris contre le bord : le volet s'ouvre après le délai choisi, puis se replie quand la souris s'éloigne. Un simple passage ne l'ouvre pas.",
+                        "A midnight blue and gold strip stays at the screen edge. A colour mark appears on it for each account with new mail. Push the mouse against the edge: the panel opens after the chosen delay, then folds away when the mouse leaves. Merely passing over does not open it.",
+                    ),
+                );
             }
         });
         if a.style == StyleAlerte::Laterale {
@@ -1256,70 +1811,131 @@ impl Appli {
         ui.add_space(10.0);
         titre(ui, tr("Présentation", "Appearance"));
         let theme_avant = a.theme;
-        egui::Grid::new("affichage").num_columns(2).spacing([14.0, 12.0]).show(ui, |ui| {
-            ui.label(tr("Thème", "Theme"));
-            egui::ComboBox::from_id_salt("theme").selected_text(a.theme.libelle()).width(260.0).show_ui(ui, |ui| {
-                for t in Theme::TOUS {
-                    ui.selectable_value(&mut a.theme, t, t.libelle());
+        egui::Grid::new("affichage")
+            .num_columns(2)
+            .spacing([14.0, 12.0])
+            .show(ui, |ui| {
+                ui.label(tr("Thème", "Theme"));
+                egui::ComboBox::from_id_salt("theme")
+                    .selected_text(a.theme.libelle())
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for t in Theme::TOUS {
+                            ui.selectable_value(&mut a.theme, t, t.libelle());
+                        }
+                    });
+                ui.end_row();
+                if a.style != StyleAlerte::Laterale {
+                    ui.label(tr("Durée d'affichage", "Display time"));
+                    ui.add(
+                        egui::Slider::new(&mut a.duree_s, 3..=600)
+                            .suffix(" s")
+                            .logarithmic(true),
+                    );
+                    ui.end_row();
+                } else if a.lateral_ouverture_auto {
+                    ui.label(tr("Ouverture automatique", "Automatic opening"));
+                    ui.add(
+                        egui::Slider::new(&mut a.duree_s, 3..=600)
+                            .suffix(" s")
+                            .logarithmic(true),
+                    );
+                    ui.end_row();
                 }
-            });
-            ui.end_row();
-            if a.style != StyleAlerte::Laterale {
-                ui.label(tr("Durée d'affichage", "Display time"));
-                ui.add(egui::Slider::new(&mut a.duree_s, 3..=600).suffix(" s").logarithmic(true));
+                if a.style != StyleAlerte::Laterale {
+                    ui.label(if a.style == StyleAlerte::Flottante {
+                        tr("Coin par défaut", "Default corner")
+                    } else {
+                        tr("Position", "Position")
+                    });
+                    egui::ComboBox::from_id_salt("coin")
+                        .selected_text(a.coin.libelle())
+                        .width(260.0)
+                        .show_ui(ui, |ui| {
+                            for c in Coin::TOUS {
+                                ui.selectable_value(&mut a.coin, c, c.libelle());
+                            }
+                        });
+                    ui.end_row();
+                }
+                ui.label(tr("Écran", "Screen"));
+                ui.vertical(|ui| {
+                    egui::ComboBox::from_id_salt("ecran")
+                        .selected_text(if a.ecran == 0 {
+                            tr("Écran principal", "Main screen").to_string()
+                        } else {
+                            trs(format!("Écran {}", a.ecran), format!("Screen {}", a.ecran))
+                        })
+                        .width(260.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut a.ecran,
+                                0,
+                                tr("Écran principal", "Main screen"),
+                            );
+                            for i in 1..=4 {
+                                ui.selectable_value(
+                                    &mut a.ecran,
+                                    i,
+                                    trs(format!("Écran {i}"), format!("Screen {i}")),
+                                );
+                            }
+                        });
+                    note(
+                        ui,
+                        tr(
+                            "Si l'écran n'existe pas, l'écran principal est utilisé.",
+                            "If the screen does not exist, the main screen is used.",
+                        ),
+                    );
+                });
                 ui.end_row();
-            } else if a.lateral_ouverture_auto {
-                ui.label(tr("Ouverture automatique", "Automatic opening"));
-                ui.add(egui::Slider::new(&mut a.duree_s, 3..=600).suffix(" s").logarithmic(true));
-                ui.end_row();
-            }
-            if a.style != StyleAlerte::Laterale {
-                ui.label(if a.style == StyleAlerte::Flottante { tr("Coin par défaut", "Default corner") } else { tr("Position", "Position") });
-                egui::ComboBox::from_id_salt("coin").selected_text(a.coin.libelle()).width(260.0).show_ui(ui, |ui| {
-                    for c in Coin::TOUS {
-                        ui.selectable_value(&mut a.coin, c, c.libelle());
+                ui.label(tr("Taille du contenu (zoom)", "Content size (zoom)"));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Slider::new(&mut a.zoom, 80..=250)
+                            .step_by(10.0)
+                            .suffix(" %"),
+                    );
+                    if ui.small_button("100 %").clicked() {
+                        a.zoom = 100;
                     }
                 });
                 ui.end_row();
-            }
-            ui.label(tr("Écran", "Screen"));
-            ui.vertical(|ui| {
-                egui::ComboBox::from_id_salt("ecran")
-                    .selected_text(if a.ecran == 0 { tr("Écran principal", "Main screen").to_string() } else { trs(format!("Écran {}", a.ecran), format!("Screen {}", a.ecran)) })
-                    .width(260.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut a.ecran, 0, tr("Écran principal", "Main screen"));
-                        for i in 1..=4 {
-                            ui.selectable_value(&mut a.ecran, i, trs(format!("Écran {i}"), format!("Screen {i}")));
-                        }
-                    });
-                note(ui, tr("Si l'écran n'existe pas, l'écran principal est utilisé.", "If the screen does not exist, the main screen is used."));
+                ui.label("");
+                note(
+                    ui,
+                    tr(
+                        "Agrandit textes, points et boutons de l'alerte (confort de lecture).",
+                        "Enlarges the alert's text, dots and buttons (easier reading).",
+                    ),
+                );
+                ui.end_row();
+                ui.label(tr("Lignes au maximum", "Maximum lines"));
+                ui.add(egui::Slider::new(&mut a.max_lignes, 1..=15));
+                ui.end_row();
+                ui.label(tr("Opacité", "Opacity"));
+                ui.add(egui::Slider::new(&mut a.opacite, 60..=100).suffix(" %"));
+                ui.end_row();
+                ui.label(tr("Point de couleur", "Colour dot"));
+                ui.checkbox(
+                    &mut a.lettre_dans_point,
+                    tr(
+                        "Lettre du compte dans le point (lisible sans les couleurs)",
+                        "Account letter inside the dot (readable without colours)",
+                    ),
+                );
+                ui.end_row();
+                ui.label(tr("Erreurs", "Errors"));
+                ui.checkbox(
+                    &mut a.signaler_erreurs,
+                    tr(
+                        "Signaler un compte en erreur (rond creux, 1 fois par heure)",
+                        "Report a failing account (hollow dot, once an hour)",
+                    ),
+                );
+                ui.end_row();
             });
-            ui.end_row();
-            ui.label(tr("Taille du contenu (zoom)", "Content size (zoom)"));
-            ui.horizontal(|ui| {
-                ui.add(egui::Slider::new(&mut a.zoom, 80..=250).step_by(10.0).suffix(" %"));
-                if ui.small_button("100 %").clicked() {
-                    a.zoom = 100;
-                }
-            });
-            ui.end_row();
-            ui.label("");
-            note(ui, tr("Agrandit textes, points et boutons de l'alerte (confort de lecture).", "Enlarges the alert's text, dots and buttons (easier reading)."));
-            ui.end_row();
-            ui.label(tr("Lignes au maximum", "Maximum lines"));
-            ui.add(egui::Slider::new(&mut a.max_lignes, 1..=15));
-            ui.end_row();
-            ui.label(tr("Opacité", "Opacity"));
-            ui.add(egui::Slider::new(&mut a.opacite, 60..=100).suffix(" %"));
-            ui.end_row();
-            ui.label(tr("Point de couleur", "Colour dot"));
-            ui.checkbox(&mut a.lettre_dans_point, tr("Lettre du compte dans le point (lisible sans les couleurs)", "Account letter inside the dot (readable without colours)"));
-            ui.end_row();
-            ui.label(tr("Erreurs", "Errors"));
-            ui.checkbox(&mut a.signaler_erreurs, tr("Signaler un compte en erreur (rond creux, 1 fois par heure)", "Report a failing account (hollow dot, once an hour)"));
-            ui.end_row();
-        });
         if a.theme != theme_avant {
             appliquer_theme(ui.ctx(), a.theme);
         }
@@ -1328,14 +1944,22 @@ impl Appli {
             if bouton_or(ui, tr("Aperçu de l'alerte", "Preview alert")).clicked() {
                 self.message = Some(self.apercu());
             }
-            note(ui, tr("L'aperçu utilise les réglages affichés, même non enregistrés.", "The preview uses the settings shown, even if not saved."));
+            note(
+                ui,
+                tr(
+                    "L'aperçu utilise les réglages affichés, même non enregistrés.",
+                    "The preview uses the settings shown, even if not saved.",
+                ),
+            );
         });
     }
 
     /// Demande un aperçu au résident avec les réglages en cours d'édition.
     fn apercu(&self) -> (String, bool) {
         let chemin = config::dossier_config().join("apercu.toml");
-        let ecrit = std::fs::create_dir_all(config::dossier_config()).and_then(|_| self.cfg.vers_toml()).and_then(|t| std::fs::write(&chemin, t));
+        let ecrit = std::fs::create_dir_all(config::dossier_config())
+            .and_then(|_| self.cfg.vers_toml())
+            .and_then(|t| std::fs::write(&chemin, t));
         if let Err(e) = ecrit {
             return (format!("{e}"), true);
         }
@@ -1343,21 +1967,43 @@ impl Appli {
             (tr("Aperçu affiché.", "Preview shown.").into(), false)
         } else {
             let _ = std::fs::remove_file(&chemin);
-            (tr("La surveillance n'est pas lancée : cliquez sur « Démarrer la surveillance ».", "Watching is not running: click \"Start watching\".").into(), true)
+            (
+                tr(
+                    "La surveillance n'est pas lancée : cliquez sur « Démarrer la surveillance ».",
+                    "Watching is not running: click \"Start watching\".",
+                )
+                .into(),
+                true,
+            )
         }
     }
 
     fn ui_son(&mut self, ui: &mut egui::Ui) {
         let s = &mut self.cfg.son;
         titre(ui, tr("Son", "Sound"));
-        ui.checkbox(&mut s.carillon, tr("Carillon « Notification » de Windows", "Windows \"Notification\" chime"));
-        ui.checkbox(&mut s.annonce_vocale, tr("Annonce vocale : « Vous avez un nouveau courrier sur Gmail »", "Voice announcement: \"You have new mail on Gmail\""));
+        ui.checkbox(
+            &mut s.carillon,
+            tr(
+                "Carillon « Notification » de Windows",
+                "Windows \"Notification\" chime",
+            ),
+        );
+        ui.checkbox(
+            &mut s.annonce_vocale,
+            tr(
+                "Annonce vocale : « Vous avez un nouveau courrier sur Gmail »",
+                "Voice announcement: \"You have new mail on Gmail\"",
+            ),
+        );
         ui.horizontal(|ui| {
             ui.label(tr("Volume de la voix", "Voice volume"));
             ui.add(egui::Slider::new(&mut s.volume, 0..=100).suffix(" %"));
         });
         ui.add_space(6.0);
-        if ui.button(tr("Écouter un exemple", "Play a sample")).clicked() {
+        if ui
+            .button(tr("Écouter un exemple", "Play a sample"))
+            .clicked()
+        {
             crate::win::voix::annoncer(crate::win::voix::Annonce {
                 texte: crate::tableau::phrase_annonce("Gmail", 1),
                 langue: self.cfg.langue,
@@ -1368,38 +2014,68 @@ impl Appli {
         }
         ui.add_space(8.0);
         encadre(ui, |ui| {
-            note(ui, tr(
-                "L'expéditeur n'est jamais prononcé. La voix suit la langue de l'interface si une voix française ou anglaise est installée (Paramètres Windows > Heure et langue > Voix). Chaque compte peut avoir son annonce coupée.",
-                "The sender is never spoken. The voice follows the interface language if a French or English voice is installed (Windows Settings > Time & language > Speech). Each account can have its announcement turned off.",
-            ));
+            note(
+                ui,
+                tr(
+                    "L'expéditeur n'est jamais prononcé. La voix suit la langue de l'interface si une voix française ou anglaise est installée (Paramètres Windows > Heure et langue > Voix). Chaque compte peut avoir son annonce coupée.",
+                    "The sender is never spoken. The voice follows the interface language if a French or English voice is installed (Windows Settings > Time & language > Speech). Each account can have its announcement turned off.",
+                ),
+            );
         });
     }
 
     fn ui_silence(&mut self, ui: &mut egui::Ui) {
         let s = &mut self.cfg.silence;
         titre(ui, tr("Moments de silence", "Quiet times"));
-        ui.checkbox(&mut s.plein_ecran, tr("Pas d'alerte pendant un plein écran ou une présentation", "No alert during full screen or a presentation"));
+        ui.checkbox(
+            &mut s.plein_ecran,
+            tr(
+                "Pas d'alerte pendant un plein écran ou une présentation",
+                "No alert during full screen or a presentation",
+            ),
+        );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.checkbox(&mut s.plage_active, tr("Silence chaque jour de", "Quiet every day from"));
+            ui.checkbox(
+                &mut s.plage_active,
+                tr("Silence chaque jour de", "Quiet every day from"),
+            );
             ui.add(egui::TextEdit::singleline(&mut s.debut).desired_width(60.0));
             ui.label(tr("à", "to"));
             ui.add(egui::TextEdit::singleline(&mut s.fin).desired_width(60.0));
         });
-        if s.plage_active && (crate::tableau::minutes(&s.debut).is_none() || crate::tableau::minutes(&s.fin).is_none()) {
-            ui.label(RichText::new(tr("Format attendu : HH:MM (ex. 20:00)", "Expected format: HH:MM (e.g. 20:00)")).color(k().rouge));
+        if s.plage_active
+            && (crate::tableau::minutes(&s.debut).is_none()
+                || crate::tableau::minutes(&s.fin).is_none())
+        {
+            ui.label(
+                RichText::new(tr(
+                    "Format attendu : HH:MM (ex. 20:00)",
+                    "Expected format: HH:MM (e.g. 20:00)",
+                ))
+                .color(k().rouge),
+            );
         }
         ui.add_space(8.0);
         encadre(ui, |ui| {
-            note(ui, tr(
-                "Pendant un silence, les messages restent dans l'historique et l'icône change de couleur. Pour un partage d'écran Teams ou Zoom, utilisez « Pause » dans le menu de l'icône.",
-                "During quiet times, messages stay in the history and the icon changes colour. For a Teams or Zoom screen share, use \"Pause\" in the icon menu.",
-            ));
+            note(
+                ui,
+                tr(
+                    "Pendant un silence, les messages restent dans l'historique et l'icône change de couleur. Pour un partage d'écran Teams ou Zoom, utilisez « Pause » dans le menu de l'icône.",
+                    "During quiet times, messages stay in the history and the icon changes colour. For a Teams or Zoom screen share, use \"Pause\" in the icon menu.",
+                ),
+            );
         });
     }
 
     fn ui_confidentialite(&mut self, ui: &mut egui::Ui) {
-        titre(ui, tr("Ce qui est affiché de l'expéditeur", "What is shown of the sender"));
+        titre(
+            ui,
+            tr(
+                "Ce qui est affiché de l'expéditeur",
+                "What is shown of the sender",
+            ),
+        );
         for m in ModeExpediteur::TOUS {
             ui.horizontal(|ui| {
                 ui.radio_value(&mut self.cfg.affichage.mode_expediteur, m, m.libelle());
@@ -1409,39 +2085,111 @@ impl Appli {
         ui.add_space(10.0);
         titre(ui, tr("Garanties", "Guarantees"));
         for t in [
-            tr("Seul l'en-tête « De » des nouveaux messages est lu : ni objet, ni contenu, ni pièce jointe.", "Only the \"From\" header of new messages is read: no subject, content or attachment."),
-            tr("Boîtes ouvertes en lecture seule : aucun message n'est marqué comme lu.", "Mailboxes opened read-only: no message is marked as read."),
-            tr("TLS obligatoire, certificat toujours vérifié.", "TLS required, certificate always checked."),
-            tr("Mots de passe et jetons chiffrés par DPAPI (session Windows).", "Passwords and tokens encrypted with DPAPI (Windows session)."),
-            tr("Historique en mémoire seulement ; journal sans aucun expéditeur.", "History in memory only; log without any sender."),
-            tr("Aucune télémétrie, aucune connexion hors des serveurs déclarés.", "No telemetry, no connection beyond the servers you entered."),
+            tr(
+                "Seul l'en-tête « De » des nouveaux messages est lu : ni objet, ni contenu, ni pièce jointe.",
+                "Only the \"From\" header of new messages is read: no subject, content or attachment.",
+            ),
+            tr(
+                "Boîtes ouvertes en lecture seule : aucun message n'est marqué comme lu.",
+                "Mailboxes opened read-only: no message is marked as read.",
+            ),
+            tr(
+                "TLS obligatoire, certificat toujours vérifié.",
+                "TLS required, certificate always checked.",
+            ),
+            tr(
+                "Mots de passe et jetons chiffrés par DPAPI (session Windows).",
+                "Passwords and tokens encrypted with DPAPI (Windows session).",
+            ),
+            tr(
+                "Historique en mémoire seulement ; journal sans aucun expéditeur.",
+                "History in memory only; log without any sender.",
+            ),
+            tr(
+                "Aucune télémétrie, aucune connexion hors des serveurs déclarés.",
+                "No telemetry, no connection beyond the servers you entered.",
+            ),
         ] {
             ui.label(format!("•  {t}"));
         }
         ui.add_space(10.0);
-        ui.checkbox(&mut self.cfg.general.journal, tr("Tenir un journal technique (états de connexion et erreurs)", "Keep a technical log (connection states and errors)"));
+        ui.checkbox(
+            &mut self.cfg.general.journal,
+            tr(
+                "Tenir un journal technique (états de connexion et erreurs)",
+                "Keep a technical log (connection states and errors)",
+            ),
+        );
         ui.add_space(8.0);
-        if ui.button(tr("Supprimer tous les secrets enregistrés", "Delete all stored secrets")).clicked() {
+        if ui
+            .button(tr(
+                "Supprimer tous les secrets enregistrés",
+                "Delete all stored secrets",
+            ))
+            .clicked()
+        {
             secrets::tout_supprimer();
             crate::oauth::oublier_tous();
-            self.message = Some((tr("Tous les mots de passe et jetons ont été supprimés.", "All passwords and tokens have been deleted.").into(), false));
+            self.message = Some((
+                tr(
+                    "Tous les mots de passe et jetons ont été supprimés.",
+                    "All passwords and tokens have been deleted.",
+                )
+                .into(),
+                false,
+            ));
         }
     }
 
     fn ui_general(&mut self, ui: &mut egui::Ui) {
         let g = &mut self.cfg.general;
         titre(ui, tr("Démarrage", "Start-up"));
-        ui.checkbox(&mut g.demarrage_windows, tr("Lancer VeilleCourrier à l'ouverture de session Windows", "Start VeilleCourrier when signing in to Windows"));
+        ui.checkbox(
+            &mut g.demarrage_windows,
+            tr(
+                "Lancer VeilleCourrier à l'ouverture de session Windows",
+                "Start VeilleCourrier when signing in to Windows",
+            ),
+        );
         ui.add_space(8.0);
         titre(ui, tr("Réseau", "Network"));
-        ui.radio_value(&mut g.proxy, ModeProxy::Aucun, tr("Connexion directe", "Direct connection"));
-        ui.radio_value(&mut g.proxy, ModeProxy::Systeme, tr("Proxy de Windows (paramètres Internet)", "Windows proxy (Internet settings)"));
+        ui.radio_value(
+            &mut g.proxy,
+            ModeProxy::Aucun,
+            tr("Connexion directe", "Direct connection"),
+        );
+        ui.radio_value(
+            &mut g.proxy,
+            ModeProxy::Systeme,
+            tr(
+                "Proxy de Windows (paramètres Internet)",
+                "Windows proxy (Internet settings)",
+            ),
+        );
         ui.horizontal(|ui| {
-            ui.radio_value(&mut g.proxy, ModeProxy::Manuel, tr("Proxy HTTP :", "HTTP proxy:"));
-            ui.add_enabled(g.proxy == ModeProxy::Manuel, egui::TextEdit::singleline(&mut g.proxy_hote).desired_width(220.0).hint_text("proxy.exemple.fr"));
-            ui.add_enabled(g.proxy == ModeProxy::Manuel, egui::DragValue::new(&mut g.proxy_port).range(1..=65535));
+            ui.radio_value(
+                &mut g.proxy,
+                ModeProxy::Manuel,
+                tr("Proxy HTTP :", "HTTP proxy:"),
+            );
+            ui.add_enabled(
+                g.proxy == ModeProxy::Manuel,
+                egui::TextEdit::singleline(&mut g.proxy_hote)
+                    .desired_width(220.0)
+                    .hint_text("proxy.exemple.fr"),
+            );
+            ui.add_enabled(
+                g.proxy == ModeProxy::Manuel,
+                egui::DragValue::new(&mut g.proxy_port).range(1..=65535),
+            );
         });
-        note(ui, tr("IMAP passe par un tunnel CONNECT vers le port 993 ; proxy authentifié non pris en charge.", "IMAP goes through a CONNECT tunnel to port 993; authenticated proxies are not supported."));
+        note(
+            ui,
+            tr(
+                "IMAP passe par un tunnel CONNECT vers le port 993 ; proxy authentifié non pris en charge.",
+                "IMAP goes through a CONNECT tunnel to port 993; authenticated proxies are not supported.",
+            ),
+        );
         ui.add_space(8.0);
         titre(ui, tr("Configuration", "Settings file"));
         ui.horizontal(|ui| {
@@ -1485,7 +2233,14 @@ impl Appli {
             }
         });
         ui.add_space(12.0);
-        note(ui, &format!("VeilleCourrier {} · {}", config::VERSION, config::chemin_config().display()));
+        note(
+            ui,
+            &format!(
+                "VeilleCourrier {} · {}",
+                config::VERSION,
+                config::chemin_config().display()
+            ),
+        );
     }
 }
 
@@ -1494,7 +2249,10 @@ fn tester(c: &Compte, general: &config::General) -> Result<String, String> {
     match c.protocole {
         Protocole::Ews => crate::ews::tester(c, general).map_err(|e| format!("{e:#}")),
         Protocole::Imap => {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
             rt.block_on(async {
                 let ctx = crate::superviseur::Contexte {
                     emetteur: Arc::new(|_| {}),
@@ -1503,7 +2261,12 @@ fn tester(c: &Compte, general: &config::General) -> Result<String, String> {
                     proxy: crate::net::resoudre_proxy(general),
                     general: general.clone(),
                 };
-                match tokio::time::timeout(std::time::Duration::from_secs(90), crate::imap::tester(c, &ctx)).await {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(90),
+                    crate::imap::tester(c, &ctx),
+                )
+                .await
+                {
                     Ok(r) => r.map_err(|e| format!("{e:#}")),
                     Err(_) => Err(tr("délai dépassé", "timed out").into()),
                 }
@@ -1518,8 +2281,20 @@ fn ligne_riche(ui: &mut egui::Ui, texte: &str, taille: f32, couleur: Color32) {
     let mut job = egui::text::LayoutJob::default();
     for (s, gras, code) in aide::segments(texte) {
         let fmt = egui::TextFormat {
-            font_id: if code { FontId::monospace(taille - 1.0) } else if gras { FontId::new(taille, FontFamily::Name("titre".into())) } else { FontId::proportional(taille) },
-            color: if code { k().or_pale } else if gras { k().gras } else { couleur },
+            font_id: if code {
+                FontId::monospace(taille - 1.0)
+            } else if gras {
+                FontId::new(taille, FontFamily::Name("titre".into()))
+            } else {
+                FontId::proportional(taille)
+            },
+            color: if code {
+                k().or_pale
+            } else if gras {
+                k().gras
+            } else {
+                couleur
+            },
             background: if code { k().code } else { Color32::TRANSPARENT },
             ..Default::default()
         };
@@ -1534,17 +2309,35 @@ fn ui_aide(ui: &mut egui::Ui) {
     for b in aide::analyser(aide::texte()) {
         match b {
             Bloc::Titre1(t) => {
-                ui.label(RichText::new(t).family(FontFamily::Name("titre".into())).size(26.0).color(k().or));
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(600.0), 2.0), egui::Sense::hover());
+                ui.label(
+                    RichText::new(t)
+                        .family(FontFamily::Name("titre".into()))
+                        .size(26.0)
+                        .color(k().or),
+                );
+                let (r, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width().min(600.0), 2.0),
+                    egui::Sense::hover(),
+                );
                 ui.painter().rect_filled(r, 0.0, k().or);
             }
             Bloc::Titre2(t) => {
                 ui.add_space(10.0);
-                ui.label(RichText::new(t).family(FontFamily::Name("titre".into())).size(19.0).color(k().or));
+                ui.label(
+                    RichText::new(t)
+                        .family(FontFamily::Name("titre".into()))
+                        .size(19.0)
+                        .color(k().or),
+                );
             }
             Bloc::Titre3(t) => {
                 ui.add_space(4.0);
-                ui.label(RichText::new(t).family(FontFamily::Name("titre".into())).size(16.0).color(k().or_pale));
+                ui.label(
+                    RichText::new(t)
+                        .family(FontFamily::Name("titre".into()))
+                        .size(16.0)
+                        .color(k().or_pale),
+                );
             }
             Bloc::Puce(t) => {
                 ui.horizontal_top(|ui| {
@@ -1557,11 +2350,15 @@ fn ui_aide(ui: &mut egui::Ui) {
                 encadre(ui, |ui| ligne_riche(ui, t, 13.5, k().or_pale));
             }
             Bloc::Code(lignes) => {
-                egui::Frame::new().fill(k().code).inner_margin(8).corner_radius(6).show(ui, |ui| {
-                    for l in lignes {
-                        ui.label(RichText::new(l).monospace().color(k().or_pale));
-                    }
-                });
+                egui::Frame::new()
+                    .fill(k().code)
+                    .inner_margin(8)
+                    .corner_radius(6)
+                    .show(ui, |ui| {
+                        for l in lignes {
+                            ui.label(RichText::new(l).monospace().color(k().or_pale));
+                        }
+                    });
             }
             Bloc::Paragraphe(p) => ligne_riche(ui, &p, 14.5, texte),
             Bloc::Espace => ui.add_space(4.0),

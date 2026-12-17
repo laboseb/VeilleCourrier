@@ -7,7 +7,7 @@
 ; ============================================================================
 
 #define NomAppli    "VeilleCourrier"
-#define VersionAppli "1.1.1"
+#define VersionAppli "1.1.2"
 #define Editeur     "laboseb"
 #define Exe         "VeilleCourrier.exe"
 

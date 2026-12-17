@@ -2,12 +2,12 @@
 
 ## A. Installation
 
-- Run `VeilleCourrier-1.1.1-setup.exe`. It installs **for the current user**, without administrator rights, in `%LOCALAPPDATA%\Programs\VeilleCourrier` (an administrator may choose "for all users").
+- Run `VeilleCourrier-1.1.2-setup.exe`. It installs **for the current user**, without administrator rights, in `%LOCALAPPDATA%\Programs\VeilleCourrier` (an administrator may choose "for all users").
 - Options: start with Windows (ticked), desktop shortcut.
 - The Start menu contains: VeilleCourrier, Settings, Help, Documentation FR and EN, Uninstall.
 - Updating: run a newer setup; it closes the resident (mutex `Local\VeilleCourrier.Resident`) and replaces the executable. Settings are kept.
 - Uninstalling: the resident is stopped and the automatic start removed; a question lets you keep or erase settings and secrets.
-- Mass deployment: `VeilleCourrier-1.1.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (per-user install, for example in a logon script). The settings can then be imported (General tab); each user enters their own passwords.
+- Mass deployment: `VeilleCourrier-1.1.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (per-user install, for example in a logon script). The settings can then be imported (General tab); each user enters their own passwords.
 
 ## B. Building it yourself, step by step
 
@@ -73,3 +73,10 @@ Main modules:
 - **Authenticated proxy** not supported for IMAP; PAC script used only for EWS and OAuth2.
 - **Screen sharing** (Teams, Zoom) is not detected by Windows: use Pause or a discreet display mode.
 - The settings window uses graphics acceleration (DirectX 12, or WARP software rendering on virtual machines). If it cannot open, a message says so; `config.toml` can still be edited by hand.
+
+## Troubleshooting the settings window
+
+- `VeilleCourrier.exe --reglages` opens the window in a second process and watches it. If nothing shows up (graphics error, driver stuck for more than 20 s, driver crash), it retries with **software rendering** (Direct3D 12 WARP, then OpenGL). When that retry works, it is used directly from then on (file `%LOCALAPPDATA%\VeilleCourrier\rendu_logiciel`; delete it to go back to normal rendering).
+- Every step is written to `%LOCALAPPDATA%\VeilleCourrier\journal.log`: graphics adapters found, adapter chosen, errors and exit codes.
+- `VeilleCourrier.exe --diagnostic` shows and logs the graphics adapters seen by the application.
+- `VeilleCourrier.exe --reglages --logiciel` forces software rendering.

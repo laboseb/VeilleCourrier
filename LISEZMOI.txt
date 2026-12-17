@@ -1,5 +1,12 @@
-VeilleCourrier 1.1.1 - alerte discrète de nouveaux courriers (Windows 10/11)
+VeilleCourrier 1.1.2 - alerte discrète de nouveaux courriers (Windows 10/11)
 ==========================================================================
+
+Nouveautés 1.1.2
+  - Réglages : ouverture fiabilisée sur les postes où la fenêtre ne s'affichait pas
+    (choix de la carte graphique, Vulkan écarté, second essai automatique en rendu logiciel)
+  - Réglages : chaque échec est consigné dans le journal et signalé par un message
+  - Dépannage : VeilleCourrier.exe --diagnostic liste les cartes graphiques vues
+  - Dépannage : VeilleCourrier.exe --reglages --logiciel force le rendu logiciel
 
 Nouveautés 1.1.1
   - L'alerte d'un message est retirée dès qu'il est lu (ou supprimé) dans la messagerie habituelle
@@ -25,7 +32,7 @@ Contenu
 
 Compiler en double-cliquant
   1_Compiler_EXE.cmd    -> dist\VeilleCourrier.exe
-  2_Creer_Setup.cmd     -> dist\VeilleCourrier-1.1.1-setup.exe
+  2_Creer_Setup.cmd     -> dist\VeilleCourrier-1.1.2-setup.exe
   3_Tout_Compiler.cmd   -> les deux a la suite
 
 Compiler a la main (invite de commandes)
@@ -36,7 +43,7 @@ Compiler a la main (invite de commandes)
 
 Programme d'installation
   Ouvrir installateur\VeilleCourrier.iss dans Inno Setup, puis Build > Compile (Ctrl+F9).
-  -> installateur\sortie\VeilleCourrier-1.1.1-setup.exe  (installation sans droit administrateur)
+  -> installateur\sortie\VeilleCourrier-1.1.2-setup.exe  (installation sans droit administrateur)
 
 Lancement
   VeilleCourrier.exe                     résident (icône près de l'horloge)

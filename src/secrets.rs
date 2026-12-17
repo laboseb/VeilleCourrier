@@ -53,7 +53,8 @@ pub fn lire(id: &str, g: Genre) -> Option<Zeroizing<String>> {
 pub fn ecrire(id: &str, g: Genre, valeur: &str) -> std::io::Result<()> {
     let p = chemin(id, g).ok_or_else(|| std::io::Error::other("identifiant de compte invalide"))?;
     std::fs::create_dir_all(dossier())?;
-    let chiffre = chiffrer(valeur.as_bytes()).ok_or_else(|| std::io::Error::other("chiffrement DPAPI impossible"))?;
+    let chiffre = chiffrer(valeur.as_bytes())
+        .ok_or_else(|| std::io::Error::other("chiffrement DPAPI impossible"))?;
     let tmp = p.with_extension("tmp");
     std::fs::write(&tmp, &chiffre)?;
     std::fs::rename(&tmp, &p)
@@ -67,7 +68,9 @@ pub fn supprimer(id: &str, g: Genre) {
 
 /// Supprime les secrets des comptes qui n'existent plus.
 pub fn nettoyer(ids_valides: &[&str]) {
-    let Ok(rd) = std::fs::read_dir(dossier()) else { return };
+    let Ok(rd) = std::fs::read_dir(dossier()) else {
+        return;
+    };
     for e in rd.flatten() {
         let nom = e.file_name().to_string_lossy().to_string();
         let id = nom.split('_').next().unwrap_or("");
@@ -79,7 +82,9 @@ pub fn nettoyer(ids_valides: &[&str]) {
 
 /// Supprime tous les secrets enregistrés.
 pub fn tout_supprimer() {
-    let Ok(rd) = std::fs::read_dir(dossier()) else { return };
+    let Ok(rd) = std::fs::read_dir(dossier()) else {
+        return;
+    };
     for e in rd.flatten() {
         if e.file_name().to_string_lossy().ends_with(".bin") {
             let _ = std::fs::remove_file(e.path());

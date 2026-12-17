@@ -21,15 +21,37 @@ pub const WM_APP_HISTORIQUE: u32 = WM_APP + 5;
 
 /// Chiffre (`proteger = true`) ou déchiffre avec DPAPI, lié à l'utilisateur courant.
 pub fn dpapi(donnees: &[u8], entropie: &[u8], proteger: bool) -> Option<Vec<u8>> {
-    let entree = CRYPT_INTEGER_BLOB { cbData: donnees.len() as u32, pbData: donnees.as_ptr() as *mut u8 };
-    let ent = CRYPT_INTEGER_BLOB { cbData: entropie.len() as u32, pbData: entropie.as_ptr() as *mut u8 };
+    let entree = CRYPT_INTEGER_BLOB {
+        cbData: donnees.len() as u32,
+        pbData: donnees.as_ptr() as *mut u8,
+    };
+    let ent = CRYPT_INTEGER_BLOB {
+        cbData: entropie.len() as u32,
+        pbData: entropie.as_ptr() as *mut u8,
+    };
     let mut sortie = CRYPT_INTEGER_BLOB::default();
     // SAFETY : tampons valides pendant l'appel ; la sortie est libérée par LocalFree.
     unsafe {
         let r = if proteger {
-            CryptProtectData(&entree, w!("VeilleCourrier"), Some(&ent), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie)
+            CryptProtectData(
+                &entree,
+                w!("VeilleCourrier"),
+                Some(&ent),
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut sortie,
+            )
         } else {
-            CryptUnprotectData(&entree, None, Some(&ent), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie)
+            CryptUnprotectData(
+                &entree,
+                None,
+                Some(&ent),
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut sortie,
+            )
         };
         if r.is_err() || sortie.pbData.is_null() {
             return None;
@@ -45,7 +67,9 @@ pub fn dpapi(donnees: &[u8], entropie: &[u8], proteger: bool) -> Option<Vec<u8>>
 }
 
 pub fn exe() -> String {
-    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
+    std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default()
 }
 
 /// Ajoute ou retire le démarrage automatique (HKCU\...\Run).
@@ -55,7 +79,10 @@ pub fn demarrage_auto(actif: bool) {
     // SAFETY : chaînes UTF-16 terminées valides pendant l'appel.
     unsafe {
         if actif {
-            let valeur: Vec<u16> = format!("\"{}\"", exe()).encode_utf16().chain(std::iter::once(0)).collect();
+            let valeur: Vec<u16> = format!("\"{}\"", exe())
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
             let _ = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 &cle,
@@ -90,7 +117,10 @@ fn lire_dword(cle: &str, valeur: &str) -> Option<u32> {
 
 /// Les applications Windows sont-elles en mode sombre ?
 pub fn windows_sombre() -> bool {
-    lire_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(0)
+    lire_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "AppsUseLightTheme",
+    ) == Some(0)
 }
 
 /// Plein écran, jeu D3D ou mode présentation en cours ?
@@ -113,9 +143,17 @@ pub fn ouvrir(cible: &str) {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(
                 None,
-                windows::Win32::System::Com::COINIT_APARTMENTTHREADED | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED
+                    | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE,
             );
-            let r = ShellExecuteW(None, w!("open"), &HSTRING::from(cible.as_str()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+            let r = ShellExecuteW(
+                None,
+                w!("open"),
+                &HSTRING::from(cible.as_str()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
             if (r.0 as isize) <= 32 {
                 crate::journal::erreur(&format!("ouverture impossible : {cible}"));
             }
@@ -142,10 +180,23 @@ pub fn instance_unique(nom: &str) -> Option<HANDLE> {
     }
 }
 
+/// Relâche un verrou d'instance unique avant la fin du processus.
+pub fn liberer(h: HANDLE) {
+    // SAFETY : poignée obtenue par instance_unique, fermée une seule fois.
+    unsafe {
+        let _ = windows::Win32::System::Threading::ReleaseMutex(h);
+        let _ = CloseHandle(h);
+    }
+}
+
 /// Fenêtre du résident (si lancé).
 pub fn fenetre_resident() -> Option<HWND> {
     // SAFETY : recherche par nom de classe.
-    unsafe { FindWindowW(CLASSE_RESIDENT, PCWSTR::null()).ok().filter(|h| !h.is_invalid()) }
+    unsafe {
+        FindWindowW(CLASSE_RESIDENT, PCWSTR::null())
+            .ok()
+            .filter(|h| !h.is_invalid())
+    }
 }
 
 pub fn poster_resident(msg: u32) -> bool {
@@ -157,9 +208,18 @@ pub fn poster_resident(msg: u32) -> bool {
 }
 
 pub fn message(titre: &str, texte: &str, erreur: bool) {
-    let style = if erreur { MB_ICONERROR } else { MB_ICONINFORMATION };
+    let style = if erreur {
+        MB_ICONERROR
+    } else {
+        MB_ICONINFORMATION
+    };
     // SAFETY : chaînes valides.
     unsafe {
-        MessageBoxW(None, &HSTRING::from(texte), &HSTRING::from(titre), style | MB_OK | MB_SETFOREGROUND);
+        MessageBoxW(
+            None,
+            &HSTRING::from(texte),
+            &HSTRING::from(titre),
+            style | MB_OK | MB_SETFOREGROUND,
+        );
     }
 }
