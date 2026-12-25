@@ -11,19 +11,21 @@ VeilleCourrier surveille vos boîtes aux lettres (Gmail, Infomaniak, Orange, Out
 
 ## 2. L'alerte
 
-Chaque ligne de l'alerte montre :
+L'alerte montre un bloc par compte, le compte qui a reçu le message le plus récent en haut. Un **trait horizontal** sépare les comptes. Chaque bloc montre :
 
 - un **point de couleur** (la couleur choisie pour le compte), avec sa lettre à l'intérieur pour que l'on distingue les comptes sans dépendre des couleurs ;
-- le **nom du compte**, puis l'**expéditeur** du dernier message, et « (+2) » si d'autres messages sont arrivés ;
-- l'**heure** d'arrivée.
+- le **nom du compte**, puis l'**expéditeur du dernier message** et son **heure** d'arrivée ;
+- en dessous, en plus petit, **jusqu'à 5 messages non lus précédents** de ce compte, du plus récent au plus ancien, avec leur heure, puis « + N autres messages non lus » s'il y en a davantage.
+
+Le nombre de messages précédents (0 à 5) et le nombre de comptes affichés se règlent dans l'onglet **Affichage**.
 
 Actions possibles :
 
-- **Cliquer sur une ligne** ouvre la messagerie du compte (webmail ou programme comme Outlook) et retire la ligne.
+- **Cliquer sur un compte** ouvre sa messagerie et retire son bloc : le webmail, le programme indiqué dans le compte (par exemple Outlook) ou, si rien n'est indiqué, le **logiciel de messagerie par défaut de Windows** (Thunderbird, Outlook…).
 - **Épingler** garde l'alerte affichée jusqu'à sa fermeture.
 - **✕** ferme l'alerte.
 - Tant que la souris survole l'alerte, le compte à rebours est suspendu.
-- **Message lu ailleurs** : dès qu'un message signalé est lu (ou supprimé, déplacé) dans votre messagerie habituelle, webmail, Outlook ou téléphone, sa ligne est retirée de l'alerte, du volet latéral et du point de l'icône. S'il reste d'autres messages non lus, la ligne affiche le plus récent d'entre eux. En mode immédiat (IDLE), c'est presque instantané ; en relève périodique, au passage suivant. Un message déjà lu avant d'être détecté ne déclenche aucune alerte.
+- **Message lu ailleurs** : dès qu'un message signalé est lu (ou supprimé, déplacé), quelle que soit la façon de le lire (webmail, logiciel comme Outlook ou Thunderbird, téléphone), il disparaît de l'alerte, du volet latéral, des dernières alertes et du point de l'icône. S'il reste d'autres messages non lus, le plus récent passe en tête. Dans l'heure qui suit une alerte, et tant qu'il reste des messages signalés non lus, VeilleCourrier relit leur état **au moins toutes les 30 secondes**, même si le serveur ne prévient pas d'une lecture faite ailleurs ; ensuite, au rythme normal du compte. En mode immédiat (IDLE), c'est souvent instantané. Un message déjà lu avant d'être détecté ne déclenche aucune alerte.
 - Un **rond creux** signale un compte en erreur (connexion perdue, identification refusée). Ce signalement est limité à une fois par heure et par compte.
 
 L'alerte ne prend jamais le focus : elle n'interrompt pas la saisie en cours.
@@ -48,7 +50,7 @@ Clic gauche sur l'icône : affiche les derniers messages signalés. Clic droit :
 - **Vérifier maintenant** : contrôle immédiat de tous les comptes.
 - **Annonce vocale** : active ou coupe la voix d'un clic.
 - **Pause** : 1 heure, ou jusqu'à demain 7 h. Pendant une pause, rien ne s'affiche ni ne sonne, mais l'icône change quand même de couleur.
-- **Réglages…**, **Aide** et **Quitter**.
+- **Réglages…**, **Aide**, **Rechercher une mise à jour** et **Quitter**.
 
 ## 4. Ajouter un compte
 
@@ -60,7 +62,7 @@ Dans l'onglet **Comptes**, cliquez sur **Ajouter un compte** et choisissez le fo
 - **Couleur** et **lettre** du point.
 - **Surveillance** : *immédiate (IDLE)* si le serveur le permet (recommandé), sinon *relève* toutes les N secondes.
 - **Dossiers** : INBOX par défaut ; vous pouvez en ajouter (jusqu'à 5, séparés par des virgules).
-- **Ouvrir au clic** : adresse du webmail ou programme (par exemple `outlook.exe`).
+- **Ouvrir au clic** : adresse du webmail ou programme (par exemple `outlook.exe`). Laissé vide, c'est le logiciel de messagerie déclaré par défaut dans Windows qui s'ouvre (Paramètres > Applications > Applications par défaut).
 - **Annonce vocale** : nom prononcé (« Gmail », « la messagerie du bureau »…).
 - **Importants / Ignorer** : un motif par ligne. `@exemple.fr` désigne un domaine, `nom@exemple.fr` une adresse, tout autre texte un fragment du nom ou de l'adresse. Cochez **Signaler seulement les expéditeurs importants** pour ne voir qu'eux.
 
@@ -101,6 +103,7 @@ La plupart des fournisseurs refusent désormais votre mot de passe habituel dans
 - **Yahoo** : Sécurité du compte > Générer un mot de passe d'application. Serveur `imap.mail.yahoo.com`.
 - **iCloud** : account.apple.com > Connexion et sécurité > Mots de passe pour app. Serveur `imap.mail.me.com`.
 - **Free, SFR, La Poste** : l'accès IMAP doit être activé dans l'espace abonné ; utilisez le mot de passe de la messagerie.
+- **Nordnet** : serveur `imap.nordnet.fr`, port 993 ; identifiant = partie avant `@nordnet.fr`, mot de passe de la boîte de messagerie.
 
 ## 6. OAuth2 (connexion par le navigateur)
 
@@ -150,7 +153,17 @@ Tuta (ex-Tutanota) chiffre les messages de bout en bout et ne propose **ni IMAP,
 - **Journal** : états de connexion et erreurs, jamais d'expéditeur.
 - **Mode d'affichage de l'expéditeur** (onglet Confidentialité) : nom et adresse, nom seul, initiales ou « Nouveau message ». Pratique en salle partagée ou pendant un partage d'écran.
 - **Bouton « Supprimer tous les secrets »** : efface tous les mots de passe et jetons enregistrés.
-- Aucune télémétrie, aucune mise à jour automatique : VeilleCourrier ne contacte que les serveurs que vous avez déclarés.
+- Aucune télémétrie : VeilleCourrier ne contacte que les serveurs de messagerie que vous avez déclarés et, pour les mises à jour (désactivables, voir section 14), le site GitHub du projet. Aucune donnée vous concernant n'est envoyée à GitHub.
+
+### Comment vos mots de passe sont protégés
+
+- **Où ils sont rangés** : un petit fichier chiffré par compte, dans `%APPDATA%\VeilleCourrier\secrets\`. Le fichier de configuration (`config.toml`) n'en contient aucun, l'export non plus.
+- **Comment ils sont chiffrés** : par **DPAPI**, le coffre intégré à Windows (le même que celui du Gestionnaire d'identification, d'Edge ou de Chrome). Windows chiffre chaque secret en **AES-256**, avec un contrôle d'intégrité **HMAC-SHA-512**, à l'aide d'une clé maîtresse elle-même protégée par **votre mot de passe de session Windows**. VeilleCourrier ne voit ni ne stocke jamais cette clé.
+- **Conséquence** : le fichier est illisible pour un autre utilisateur du PC, et inutilisable s'il est copié sur un autre ordinateur ou sur une clé USB.
+- **Quand ils sont utilisés** : le mot de passe est déchiffré en mémoire juste avant la connexion, envoyé **uniquement** au serveur du compte, **à l'intérieur de la connexion TLS** chiffrée, puis effacé de la mémoire. Il n'apparaît jamais à l'écran (le champ reste vide après enregistrement), ni dans le journal, ni dans les messages d'erreur.
+- **Encore mieux sans mot de passe** : avec OAuth2 (Outlook.com, Google), VeilleCourrier ne connaît jamais votre mot de passe ; il garde seulement un jeton, chiffré de la même façon, que vous pouvez révoquer à tout moment chez le fournisseur. Avec Exchange et la session Windows, rien n'est stocké du tout.
+- **Les limites, honnêtement** : comme pour tous les logiciels qui retiennent un mot de passe, un programme malveillant qui tournerait **dans votre propre session Windows** pourrait demander à Windows de le déchiffrer. D'où trois conseils : utilisez un **mot de passe d'application** (révocable, sans accès à votre compte principal) ou OAuth2 plutôt que votre mot de passe principal ; verrouillez votre session quand vous vous absentez (Windows + L) ; gardez un antivirus à jour.
+- **Effacer** : le bouton **Supprimer tous les secrets enregistrés** (onglet Confidentialité) les efface d'un coup ; la désinstallation propose aussi de les effacer. Si un administrateur réinitialise votre mot de passe Windows (sans que vous le changiez vous-même), Windows ne peut plus les déchiffrer : il suffit de les saisir à nouveau.
 
 ## 10. Silence
 
@@ -178,7 +191,15 @@ Pendant un silence, les messages restent dans l'historique et la couleur de l'ic
 
 L'onglet **Général** permet d'exporter la configuration (sans aucun secret) dans un fichier `.toml`, puis de l'importer sur un autre poste. Après un import, saisissez à nouveau les mots de passe ou refaites la connexion OAuth2 : les secrets DPAPI ne sont pas transférables, par conception.
 
-## 14. Dépannage
+## 14. Mises à jour
+
+Dans l'onglet **Général**, VeilleCourrier recherche les nouvelles versions sur GitHub au démarrage puis toutes les 6 heures. Par défaut, une nouvelle version est **installée automatiquement** : elle est téléchargée, son empreinte SHA-256 est comparée à celle publiée par GitHub, puis elle s'installe et VeilleCourrier redémarre seul, en quelques secondes. Vos comptes et mots de passe sont conservés.
+
+- Décochez **Les installer automatiquement** pour qu'une fenêtre vous propose chaque nouvelle version.
+- **Rechercher maintenant** (onglet Général) ou **Rechercher une mise à jour** (menu de l'icône) vérifie tout de suite.
+- Seules les Releases officielles du projet sont acceptées ; un fichier qui ne correspond pas à l'empreinte publiée n'est jamais lancé.
+
+## 15. Dépannage
 
 - **« identification refusée »** : mot de passe d'application erroné, révoqué ou absent ; accès IMAP désactivé chez le fournisseur. Après un refus, VeilleCourrier attend 15 minutes avant de réessayer (puis 30 min, puis 1 h) pour ne pas faire verrouiller votre compte. « Vérifier maintenant » force un nouvel essai.
 - **« jeton OAuth2 refusé » / « reconnectez le compte »** : refaites **Se connecter dans le navigateur…**.
@@ -189,7 +210,7 @@ L'onglet **Général** permet d'exporter la configuration (sans aucun secret) da
 - **Pas d'alerte alors que des messages arrivent** : vérifiez la pause, la plage de silence, le mode plein écran et les listes « Ignorer » / « importants seulement ».
 - Le **journal** (bouton dans l'onglet Général) donne le détail des erreurs.
 
-## 15. Fichiers
+## 16. Fichiers
 
 - Configuration : `%APPDATA%\VeilleCourrier\config.toml` (aucun secret).
 - Secrets chiffrés : `%APPDATA%\VeilleCourrier\secrets\`.

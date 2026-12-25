@@ -60,6 +60,39 @@ pub struct Contenu {
     pub ouvrir: bool,
     /// Zoom du contenu (100 = taille normale).
     pub zoom: u16,
+    /// Comptes les plus anciens laissés de côté faute de place à l'écran (calculé à l'affichage).
+    pub masquees: usize,
+}
+
+impl Contenu {
+    /// Lignes réellement affichées (les plus anciennes peuvent manquer de place).
+    fn visibles(&self) -> &[Ligne] {
+        &self.lignes[self.masquees.min(self.lignes.len())..]
+    }
+}
+
+/// Adapte le contenu à la hauteur de l'écran : on retire d'abord les messages
+/// précédents des comptes les plus anciens, puis, s'il le faut, ces comptes eux-mêmes.
+/// Le compte le plus récent reste toujours affiché.
+fn ajuster(c: &mut Contenu) {
+    let (mon, travail) = moniteur(c.ecran);
+    let z = c.zoom.clamp(80, 250) as f32 / 100.0;
+    let e = echelle(mon) * z;
+    let limite = travail.bottom - travail.top;
+    c.masquees = 0;
+    while hauteur(e, c.visibles()) > limite {
+        let debut = c.masquees;
+        if let Some(l) = c.lignes[debut..]
+            .iter_mut()
+            .find(|l| !l.precedents.is_empty())
+        {
+            l.precedents.pop();
+        } else if c.lignes.len() - c.masquees > 1 {
+            c.masquees += 1;
+        } else {
+            break;
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -202,8 +235,21 @@ fn echelle(h: HMONITOR) -> f32 {
     (dpi.0.max(96) as f32) / 96.0
 }
 
-fn hauteur(e: f32, n: usize) -> i32 {
-    px(e, 2 + 28 + 2) + px(e, 32) * n.max(1) as i32 + px(e, 24)
+const H_LIGNE: i32 = 32;
+const H_PETITE: i32 = 20;
+const H_SEPARATION: i32 = 9;
+
+/// Hauteur du bloc d'un compte : message le plus récent, précédents en petit, reste éventuel.
+fn hauteur_bloc(e: f32, ln: &Ligne) -> i32 {
+    let petites =
+        ln.precedents.len() as i32 + i32::from(ln.non_affiches() > 0 && !ln.precedents.is_empty());
+    px(e, H_LIGNE) + px(e, H_PETITE) * petites + if petites > 0 { px(e, 4) } else { 0 }
+}
+
+fn hauteur(e: f32, lignes: &[Ligne]) -> i32 {
+    let blocs: i32 = lignes.iter().map(|l| hauteur_bloc(e, l)).sum();
+    let separations = px(e, H_SEPARATION) * (lignes.len().max(1) as i32 - 1);
+    px(e, 2 + 28 + 2) + blocs.max(px(e, H_LIGNE)) + separations + px(e, 24)
 }
 
 const LARGEUR: i32 = 380;
@@ -228,7 +274,7 @@ fn geometrie(c: &Contenu, deplie: bool) -> (i32, i32, i32, i32, f32) {
             };
             return (x, yl, lw, hl, e);
         }
-        let (l, h) = (px(e, LARGEUR).min(tl), hauteur(e, c.lignes.len()).min(th));
+        let (l, h) = (px(e, LARGEUR).min(tl), hauteur(e, c.visibles()).min(th));
         let centre = yl + hl / 2;
         let y = (centre - h / 2).clamp(travail.top, travail.bottom - h);
         let x = if c.cote == Cote::Droite {
@@ -238,7 +284,7 @@ fn geometrie(c: &Contenu, deplie: bool) -> (i32, i32, i32, i32, f32) {
         };
         return (x, y, l, h, e);
     }
-    let (l, h) = (px(e, LARGEUR), hauteur(e, c.lignes.len()));
+    let (l, h) = (px(e, LARGEUR), hauteur(e, c.visibles()));
     if c.style == StyleAlerte::Flottante
         && let Some((x, y)) = c.position
     {
@@ -256,7 +302,7 @@ fn geometrie(c: &Contenu, deplie: bool) -> (i32, i32, i32, i32, f32) {
         if !m.is_invalid() {
             let t = zone_travail(m);
             let e2 = echelle(m) * z;
-            let (l2, h2) = (px(e2, LARGEUR), hauteur(e2, c.lignes.len()));
+            let (l2, h2) = (px(e2, LARGEUR), hauteur(e2, c.visibles()));
             return (
                 x.clamp(t.left, (t.right - l2).max(t.left)),
                 y.clamp(t.top, (t.bottom - h2).max(t.top)),
@@ -295,11 +341,12 @@ fn placer(hwnd: HWND, x: i32, y: i32, l: i32, h: i32, opacite: u8, visible: bool
 }
 
 /// Affiche ou met à jour l'alerte selon son style.
-pub fn afficher(c: Contenu) {
+pub fn afficher(mut c: Contenu) {
     if c.style != StyleAlerte::Laterale && c.lignes.is_empty() {
         masquer();
         return;
     }
+    ajuster(&mut c);
     let lateral = c.style == StyleAlerte::Laterale;
     let deplier = !lateral
         || c.ouvrir
@@ -679,6 +726,7 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         let f_texte = police(e, 12, 400, w!("Segoe UI"));
         let f_petit = police(e, 11, 400, w!("Segoe UI"));
         let f_lettre = police(e, 10, 700, w!("Segoe UI"));
+        let f_precedent = police(e, 10, 400, w!("Segoe UI"));
 
         s.zones.clear();
         let marge = px(e, 14);
@@ -761,18 +809,40 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
         );
         let _ = DeleteObject(sep.into());
 
-        // Lignes.
-        let h_ligne = px(e, 32);
+        // Comptes, du plus récent au plus ancien : le dernier message en tête, puis
+        // jusqu'à cinq précédents en plus petit ; un trait horizontal sépare les comptes.
+        let h_ligne = px(e, H_LIGNE);
+        let h_petite = px(e, H_PETITE);
         let mut y = y_sep + px(e, 2);
         let d = px(e, 20);
         let l_compte = px(e, 104);
         let l_heure = px(e, 44);
-        for (i, ln) in c.lignes.iter().enumerate() {
+        let x_texte = marge + d + px(e, 10);
+        let visibles = c.lignes.iter().enumerate().skip(c.masquees);
+        for (rang, (i, ln)) in visibles.rev().enumerate() {
+            if rang > 0 {
+                // Trait de séparation entre deux comptes.
+                let y_trait = y + px(e, H_SEPARATION) / 2;
+                let b = pinceau(p.bord);
+                FillRect(
+                    dc,
+                    &RECT {
+                        left: marge,
+                        top: y_trait,
+                        right: l - marge,
+                        bottom: y_trait + px(e, 1).max(1),
+                    },
+                    b,
+                );
+                let _ = DeleteObject(b.into());
+                y += px(e, H_SEPARATION);
+            }
+            let h_bloc = hauteur_bloc(e, ln);
             let r = RECT {
                 left: px(e, 4),
                 top: y,
                 right: l - px(e, 4),
-                bottom: y + h_ligne,
+                bottom: y + h_bloc,
             };
             if s.survol == Some(Zone::Ligne(i)) {
                 let b = pinceau(p.survol);
@@ -809,7 +879,6 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
                     DT_CENTER,
                 );
             }
-            let x_texte = marge + d + px(e, 10);
             SelectObject(dc, f_compte.into());
             texte(
                 dc,
@@ -826,9 +895,15 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
             SelectObject(dc, f_texte.into());
             let x_exp = x_texte + l_compte + px(e, 8);
             let couleur_texte = if ln.erreur { p.erreur } else { p.texte };
+            // Sans précédents affichés, le nombre d'autres messages reste indiqué en tête.
+            let tete = if ln.precedents.is_empty() {
+                ln.texte_complet()
+            } else {
+                ln.texte.clone()
+            };
             texte(
                 dc,
-                &ln.texte_complet(),
+                &tete,
                 RECT {
                     left: x_exp,
                     top: y,
@@ -852,6 +927,57 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
                 DT_RIGHT,
             );
             y += h_ligne;
+            // Messages précédents du même compte, en plus petit.
+            if !ln.precedents.is_empty() {
+                SelectObject(dc, f_precedent.into());
+                for (exp, h_msg) in &ln.precedents {
+                    texte(
+                        dc,
+                        exp,
+                        RECT {
+                            left: x_exp,
+                            top: y,
+                            right: l - marge - l_heure,
+                            bottom: y + h_petite,
+                        },
+                        p.doux,
+                        DT_LEFT | DT_END_ELLIPSIS,
+                    );
+                    texte(
+                        dc,
+                        h_msg,
+                        RECT {
+                            left: l - marge - l_heure,
+                            top: y,
+                            right: l - marge,
+                            bottom: y + h_petite,
+                        },
+                        p.doux,
+                        DT_RIGHT,
+                    );
+                    y += h_petite;
+                }
+                let reste = ln.non_affiches();
+                if reste > 0 {
+                    texte(
+                        dc,
+                        &trs(
+                            format!("+ {reste} autre(s) message(s) non lu(s)"),
+                            format!("+ {reste} more unread message(s)"),
+                        ),
+                        RECT {
+                            left: x_exp,
+                            top: y,
+                            right: l - marge,
+                            bottom: y + h_petite,
+                        },
+                        p.doux,
+                        DT_LEFT | DT_END_ELLIPSIS,
+                    );
+                    y += h_petite;
+                }
+                y += px(e, 4);
+            }
         }
 
         // Pied : compte à rebours ou état épinglé.
@@ -912,7 +1038,15 @@ fn peindre(s: &mut Etat, hdc_ecran: HDC) {
 
         let _ = BitBlt(hdc_ecran, 0, 0, l, h, Some(dc), 0, 0, SRCCOPY);
         SelectObject(dc, ancienne_police);
-        for f in [f_titre, f_icone, f_compte, f_texte, f_petit, f_lettre] {
+        for f in [
+            f_titre,
+            f_icone,
+            f_compte,
+            f_texte,
+            f_petit,
+            f_lettre,
+            f_precedent,
+        ] {
             let _ = DeleteObject(f.into());
         }
         SelectObject(dc, ancien_bmp);

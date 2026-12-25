@@ -1551,8 +1551,15 @@ impl Appli {
                     ui.add(
                         egui::TextEdit::singleline(&mut c.ouvrir)
                             .desired_width(340.0)
-                            .hint_text("https://… ou outlook.exe"),
-                    );
+                            .hint_text(tr(
+                                "vide = logiciel de messagerie par défaut de Windows",
+                                "empty = Windows default mail app",
+                            )),
+                    )
+                    .on_hover_text(tr(
+                        "Adresse du webmail (https://…) ou programme (outlook.exe…). Laissé vide, c'est le logiciel de messagerie déclaré par défaut dans Windows qui s'ouvre (Thunderbird, Outlook…).",
+                        "Webmail address (https://…) or program (outlook.exe…). Left empty, the mail app set as default in Windows opens (Thunderbird, Outlook…).",
+                    ));
                     if !f.webmail.is_empty()
                         && ui.small_button(tr("Par défaut", "Default")).clicked()
                     {
@@ -1911,8 +1918,19 @@ impl Appli {
                     ),
                 );
                 ui.end_row();
-                ui.label(tr("Lignes au maximum", "Maximum lines"));
-                ui.add(egui::Slider::new(&mut a.max_lignes, 1..=15));
+                ui.label(tr("Comptes au maximum", "Maximum accounts"));
+                ui.add(egui::Slider::new(&mut a.max_lignes, 1..=15))
+                    .on_hover_text(tr(
+                        "Nombre de comptes affichés dans l'alerte, le plus récent en haut.",
+                        "Number of accounts shown in the alert, most recent at the top.",
+                    ));
+                ui.end_row();
+                ui.label(tr("Messages précédents", "Earlier messages"));
+                ui.add(egui::Slider::new(&mut a.precedents, 0..=5))
+                    .on_hover_text(tr(
+                        "Sous le dernier message de chaque compte, jusqu'à 5 messages non lus précédents en plus petit.",
+                        "Under each account's latest message, up to 5 earlier unread messages in smaller text.",
+                    ));
                 ui.end_row();
                 ui.label(tr("Opacité", "Opacity"));
                 ui.add(egui::Slider::new(&mut a.opacite, 60..=100).suffix(" %"));
@@ -2106,8 +2124,8 @@ impl Appli {
                 "History in memory only; log without any sender.",
             ),
             tr(
-                "Aucune télémétrie, aucune connexion hors des serveurs déclarés.",
-                "No telemetry, no connection beyond the servers you entered.",
+                "Aucune télémétrie ; hors messagerie, seule la recherche de mise à jour contacte GitHub.",
+                "No telemetry; besides mail, only the update check contacts GitHub.",
             ),
         ] {
             ui.label(format!("•  {t}"));
@@ -2149,6 +2167,55 @@ impl Appli {
             tr(
                 "Lancer VeilleCourrier à l'ouverture de session Windows",
                 "Start VeilleCourrier when signing in to Windows",
+            ),
+        );
+        ui.add_space(8.0);
+        titre(ui, tr("Mises à jour", "Updates"));
+        ui.checkbox(
+            &mut g.maj_verifier,
+            tr(
+                "Rechercher les nouvelles versions sur GitHub (au démarrage puis toutes les 6 heures)",
+                "Look for new versions on GitHub (at start-up, then every 6 hours)",
+            ),
+        );
+        ui.add_enabled(
+            g.maj_verifier,
+            egui::Checkbox::new(
+                &mut g.maj_auto,
+                tr(
+                    "Les installer automatiquement (sinon, VeilleCourrier les propose)",
+                    "Install them automatically (otherwise VeilleCourrier offers them)",
+                ),
+            ),
+        );
+        ui.horizontal(|ui| {
+            if ui
+                .button(tr("Rechercher maintenant", "Check now"))
+                .clicked()
+            {
+                // Le résident s'en charge s'il tourne ; sinon un processus dédié.
+                if !systeme::poster_resident(systeme::WM_APP_MAJ_RECHERCHER) {
+                    systeme::lancer(&["--maj"]);
+                }
+                self.message = Some((
+                    tr(
+                        "Recherche de mise à jour lancée : la réponse s'affiche dans une petite fenêtre.",
+                        "Update check started: the answer appears in a small window.",
+                    )
+                    .into(),
+                    false,
+                ));
+            }
+            ui.hyperlink_to(
+                tr("Page des versions", "Releases page"),
+                crate::maj::PAGE_RELEASES,
+            );
+        });
+        note(
+            ui,
+            tr(
+                "Le programme d'installation vient uniquement des Releases officielles du projet sur GitHub ; son empreinte SHA-256 est vérifiée avant toute installation. Vos comptes et mots de passe sont conservés.",
+                "The installer only comes from the project's official GitHub Releases; its SHA-256 fingerprint is checked before anything is installed. Your accounts and passwords are kept.",
             ),
         );
         ui.add_space(8.0);

@@ -3,6 +3,7 @@
 pub mod alerte;
 pub mod icone;
 pub mod lanceur;
+pub mod maj;
 pub mod resident;
 pub mod systeme;
 pub mod voix;
@@ -49,6 +50,8 @@ pub fn principal() {
         crate::reglages::lancer(aide, mode);
     } else if reglages {
         lanceur::executer(aide, logiciel);
+    } else if a("--maj") || a("--update") {
+        maj::interactif();
     } else if a("--diagnostic") {
         diagnostic();
     } else {

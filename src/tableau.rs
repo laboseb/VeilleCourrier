@@ -22,12 +22,44 @@ pub struct Ligne {
     pub erreur: bool,
     /// Messages encore non lus regroupés sur cette ligne (du plus ancien au plus récent).
     pub messages: Vec<Expediteur>,
+    /// Messages précédents affichés en petit sous le plus récent : (expéditeur, heure),
+    /// du plus récent au plus ancien, au plus `MAX_PRECEDENTS`.
+    pub precedents: Vec<(String, String)>,
 }
+
+/// Nombre maximal de messages précédents affichés sous le plus récent d'un compte.
+pub const MAX_PRECEDENTS: usize = 5;
 
 /// Au-delà, les plus anciens messages d'une ligne ne sont plus suivis individuellement.
 const MAX_MESSAGES_LIGNE: usize = 500;
 
 impl Ligne {
+    /// Recalcule le texte du message le plus récent et la liste des précédents.
+    fn recalculer(&mut self, mode: ModeExpediteur, precedents: usize) {
+        let Some(d) = self.messages.last() else {
+            self.precedents.clear();
+            return;
+        };
+        self.texte = d.affichage(mode);
+        if !d.heure.is_empty() {
+            self.heure = d.heure.clone();
+        }
+        let n = precedents.min(MAX_PRECEDENTS);
+        self.precedents = self
+            .messages
+            .iter()
+            .rev()
+            .skip(1)
+            .take(n)
+            .map(|e| (e.affichage(mode), e.heure.clone()))
+            .collect();
+    }
+
+    /// Messages non lus de ce compte qui ne tiennent pas dans l'alerte (ni en tête, ni en dessous).
+    pub fn non_affiches(&self) -> u32 {
+        self.autres.saturating_sub(self.precedents.len() as u32)
+    }
+
     pub fn texte_complet(&self) -> String {
         if self.autres > 0 {
             format!("{} (+{})", self.texte, self.autres)
@@ -52,12 +84,12 @@ impl Tableau {
         mode: ModeExpediteur,
         heure: &str,
         max: usize,
+        precedents: usize,
     ) {
-        let Some(dernier) = expediteurs.last() else {
+        if expediteurs.is_empty() {
             return;
-        };
+        }
         let nouveaux_autres = (expediteurs.len() - 1) as u32;
-        let texte = dernier.affichage(mode);
         let precedent = self
             .lignes
             .iter()
@@ -69,23 +101,31 @@ impl Tableau {
             }
             None => (nouveaux_autres, Vec::new()),
         };
-        messages.extend(expediteurs.iter().cloned());
+        messages.extend(expediteurs.iter().cloned().map(|mut e| {
+            if e.heure.is_empty() {
+                e.heure = heure.to_string();
+            }
+            e
+        }));
         if messages.len() > MAX_MESSAGES_LIGNE {
             messages.drain(..messages.len() - MAX_MESSAGES_LIGNE);
         }
         // Une erreur affichée pour ce compte n'a plus lieu d'être.
         self.lignes.retain(|l| !(l.compte_id == c.id && l.erreur));
-        self.lignes.push(Ligne {
+        let mut ligne = Ligne {
             compte_id: c.id.clone(),
             compte: c.nom.clone(),
             couleur: c.rgb(),
             lettre: c.lettre_affichee(),
-            texte,
+            texte: String::new(),
             autres,
             heure: heure.to_string(),
             erreur: false,
             messages,
-        });
+            precedents: Vec::new(),
+        };
+        ligne.recalculer(mode, precedents);
+        self.lignes.push(ligne);
         self.limiter(max);
     }
 
@@ -101,13 +141,20 @@ impl Tableau {
             heure: heure.to_string(),
             erreur: true,
             messages: Vec::new(),
+            precedents: Vec::new(),
         });
         self.limiter(max);
     }
 
     /// Retire les messages lus (ou disparus) d'un compte. La ligne disparaît s'il n'en reste aucun,
     /// sinon elle affiche le plus récent des messages restants. Renvoie vrai si quelque chose a changé.
-    pub fn retirer_lus(&mut self, compte_id: &str, cles: &[String], mode: ModeExpediteur) -> bool {
+    pub fn retirer_lus(
+        &mut self,
+        compte_id: &str,
+        cles: &[String],
+        mode: ModeExpediteur,
+        precedents: usize,
+    ) -> bool {
         let Some(i) = self
             .lignes
             .iter()
@@ -123,14 +170,11 @@ impl Tableau {
             return false;
         }
         let retires = (avant - l.messages.len()) as u32;
-        match l.messages.last() {
-            None => {
-                self.lignes.remove(i);
-            }
-            Some(d) => {
-                l.texte = d.affichage(mode);
-                l.autres = l.autres.saturating_sub(retires);
-            }
+        if l.messages.is_empty() {
+            self.lignes.remove(i);
+        } else {
+            l.autres = l.autres.saturating_sub(retires);
+            l.recalculer(mode, precedents);
         }
         true
     }
@@ -178,14 +222,29 @@ impl Historique {
     }
 
     /// Reconstruit un tableau des derniers messages (un par compte, au plus `max`).
-    pub fn vers_tableau(&self, comptes: &[Compte], mode: ModeExpediteur, max: usize) -> Tableau {
+    pub fn vers_tableau(
+        &self,
+        comptes: &[Compte],
+        mode: ModeExpediteur,
+        max: usize,
+        precedents: usize,
+    ) -> Tableau {
         let mut t = Tableau::default();
         for (id, e, heure) in &self.elements {
             if let Some(c) = comptes.iter().find(|c| &c.id == id) {
-                t.ajouter_courrier(c, std::slice::from_ref(e), mode, heure, max);
+                t.ajouter_courrier(c, std::slice::from_ref(e), mode, heure, max, precedents);
             }
         }
         t
+    }
+
+    /// Retire de l'historique les messages lus (ou disparus) d'un compte. Vrai si changé.
+    pub fn retirer(&mut self, compte_id: &str, cles: &[String]) -> bool {
+        let avant = self.elements.len();
+        self.elements.retain(|(id, e, _)| {
+            id != compte_id || e.cle.as_ref().is_none_or(|k| !cles.contains(k))
+        });
+        self.elements.len() != avant
     }
 
     pub fn len(&self) -> usize {
@@ -263,6 +322,7 @@ mod tests {
             ModeExpediteur::Nom,
             "12:00",
             8,
+            0,
         );
         t.ajouter_courrier(
             &b,
@@ -273,6 +333,7 @@ mod tests {
             ModeExpediteur::Nom,
             "12:01",
             8,
+            0,
         );
         t.ajouter_courrier(
             &a,
@@ -280,6 +341,7 @@ mod tests {
             ModeExpediteur::Nom,
             "12:02",
             8,
+            0,
         );
         assert_eq!(t.lignes.len(), 2);
         assert_eq!(t.lignes[0].texte_complet(), "Zoé (+1)");
@@ -298,6 +360,7 @@ mod tests {
             ModeExpediteur::Nom,
             "10:00",
             5,
+            0,
         );
         t.ajouter_courrier(
             &c,
@@ -305,22 +368,81 @@ mod tests {
             ModeExpediteur::Nom,
             "10:01",
             5,
+            0,
         );
         assert_eq!(t.lignes[0].texte_complet(), "Chloé (+2)");
         // Chloé lue dans le logiciel de messagerie : on revient au précédent.
-        assert!(t.retirer_lus("g", &["INBOX\u{1f}3".into()], ModeExpediteur::Nom));
+        assert!(t.retirer_lus("g", &["INBOX\u{1f}3".into()], ModeExpediteur::Nom, 0));
         assert_eq!(t.lignes[0].texte_complet(), "Bruno (+1)");
         // Clé inconnue ou autre compte : rien ne change.
-        assert!(!t.retirer_lus("g", &["INBOX\u{1f}9".into()], ModeExpediteur::Nom));
-        assert!(!t.retirer_lus("x", &["INBOX\u{1f}1".into()], ModeExpediteur::Nom));
+        assert!(!t.retirer_lus("g", &["INBOX\u{1f}9".into()], ModeExpediteur::Nom, 0));
+        assert!(!t.retirer_lus("x", &["INBOX\u{1f}1".into()], ModeExpediteur::Nom, 0));
         // Tout est lu : la ligne disparaît.
         assert!(t.retirer_lus(
             "g",
             &["INBOX\u{1f}1".into(), "INBOX\u{1f}2".into()],
-            ModeExpediteur::Nom
+            ModeExpediteur::Nom,
+            0
         ));
         assert!(t.est_vide());
         assert!(!t.a_du_courrier());
+    }
+
+    #[test]
+    fn precedents_du_plus_recent_au_plus_ancien() {
+        let c = compte("g", "Gmail");
+        let e = |n: &str, k: &str| Expediteur::nouveau(Some(n.into()), None).avec_cle(k.into());
+        let noms = ["A", "B", "C", "D", "E", "F", "G", "H"];
+        let mut t = Tableau::default();
+        for (i, n) in noms.iter().enumerate() {
+            t.ajouter_courrier(
+                &c,
+                &[e(n, &format!("INBOX\u{1f}{i}"))],
+                ModeExpediteur::Nom,
+                &format!("10:0{i}"),
+                8,
+                5,
+            );
+        }
+        let l = &t.lignes[0];
+        assert_eq!(l.texte, "H");
+        assert_eq!(l.heure, "10:07");
+        let p: Vec<&str> = l.precedents.iter().map(|(x, _)| x.as_str()).collect();
+        assert_eq!(p, ["G", "F", "E", "D", "C"]);
+        assert_eq!(l.precedents[0].1, "10:06");
+        assert_eq!(l.non_affiches(), 2);
+        // H lu ailleurs : G passe en tête, B réapparaît en dessous.
+        assert!(t.retirer_lus("g", &["INBOX\u{1f}7".into()], ModeExpediteur::Nom, 5));
+        let l = &t.lignes[0];
+        assert_eq!((l.texte.as_str(), l.heure.as_str()), ("G", "10:06"));
+        let p: Vec<&str> = l.precedents.iter().map(|(x, _)| x.as_str()).collect();
+        assert_eq!(p, ["F", "E", "D", "C", "B"]);
+        assert_eq!(l.non_affiches(), 1);
+        // Réglage à 0 : plus de précédents, le nombre reste en tête.
+        t.ajouter_courrier(
+            &c,
+            &[e("I", "INBOX\u{1f}9")],
+            ModeExpediteur::Nom,
+            "11:00",
+            8,
+            0,
+        );
+        assert!(t.lignes[0].precedents.is_empty());
+        assert_eq!(t.lignes[0].texte_complet(), "I (+7)");
+    }
+
+    #[test]
+    fn historique_sans_messages_lus() {
+        let c = compte("g", "Gmail");
+        let e = |n: &str, k: &str| Expediteur::nouveau(Some(n.into()), None).avec_cle(k.into());
+        let mut h = Historique::default();
+        h.ajouter("g", &e("A", "k1"), "10:00");
+        h.ajouter("g", &e("B", "k2"), "10:01");
+        assert!(h.retirer("g", &["k2".into()]));
+        assert!(!h.retirer("x", &["k1".into()]));
+        let t = h.vers_tableau(std::slice::from_ref(&c), ModeExpediteur::Nom, 8, 5);
+        assert_eq!(t.lignes[0].texte, "A");
+        assert_eq!(t.lignes[0].heure, "10:00");
     }
 
     #[test]
@@ -336,6 +458,7 @@ mod tests {
             ModeExpediteur::Nom,
             "10:06",
             8,
+            0,
         );
         assert_eq!(t.lignes.len(), 1);
         assert!(!t.lignes[0].erreur);
@@ -347,10 +470,11 @@ mod tests {
                 ModeExpediteur::Nom,
                 "10:07",
                 3,
+                0,
             );
         }
         assert_eq!(t.lignes.len(), 3);
-        t.ajouter_courrier(&a, &[], ModeExpediteur::Nom, "10:08", 3);
+        t.ajouter_courrier(&a, &[], ModeExpediteur::Nom, "10:08", 3, 0);
         assert_eq!(t.lignes.len(), 3);
     }
 
@@ -362,10 +486,10 @@ mod tests {
             h.ajouter(&a.id, &depuis_valeur(&format!("N{i} <n@x.fr>")), "09:00");
         }
         assert_eq!(h.len(), TAILLE_HISTORIQUE);
-        let t = h.vers_tableau(std::slice::from_ref(&a), ModeExpediteur::Nom, 8);
+        let t = h.vers_tableau(std::slice::from_ref(&a), ModeExpediteur::Nom, 8, 0);
         assert_eq!(t.lignes.len(), 1);
         assert_eq!(t.lignes[0].texte_complet(), "N59 (+49)");
-        let vide = h.vers_tableau(&[], ModeExpediteur::Nom, 8);
+        let vide = h.vers_tableau(&[], ModeExpediteur::Nom, 8, 0);
         assert!(vide.est_vide());
     }
 

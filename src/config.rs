@@ -12,6 +12,18 @@ use crate::lang::{Langue, tr};
 
 pub const NOM_APPLI: &str = "VeilleCourrier";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Après un signalement, et tant que des messages signalés restent non lus, leur état
+/// est relu au moins à ce rythme (en secondes), même si le serveur ne prévient pas d'une
+/// lecture faite ailleurs.
+pub const RELECTURE_LUS_S: u64 = 30;
+/// Durée de cette relecture rapprochée après le dernier signalement (ensuite : rythme
+/// normal du compte, pour ne pas solliciter le serveur indéfiniment).
+pub const RELECTURE_LUS_DUREE_S: u64 = 3600;
+
+/// Relecture rapprochée de l'état « lu » en cours ?
+pub fn relecture_rapprochee(suivis: bool, dernier_signal: Option<std::time::Instant>) -> bool {
+    suivis && dernier_signal.is_some_and(|t| t.elapsed().as_secs() < RELECTURE_LUS_DUREE_S)
+}
 
 // ---------------------------------------------------------------------------
 // Emplacements
@@ -495,6 +507,8 @@ pub struct Affichage {
     pub coin: Coin,
     pub mode_expediteur: ModeExpediteur,
     pub max_lignes: u32,
+    /// Messages précédents affichés en petit sous le plus récent de chaque compte (0 à 5).
+    pub precedents: u8,
     /// Opacité en % (60 à 100).
     pub opacite: u8,
     pub lettre_dans_point: bool,
@@ -518,6 +532,7 @@ impl Default for Affichage {
             coin: Coin::BasDroite,
             mode_expediteur: ModeExpediteur::Nom,
             max_lignes: 8,
+            precedents: 5,
             opacite: 96,
             lettre_dans_point: true,
             theme: Theme::Nuit,
@@ -574,6 +589,10 @@ pub struct General {
     pub proxy_hote: String,
     pub proxy_port: u16,
     pub journal: bool,
+    /// Recherche des nouvelles versions sur GitHub (au démarrage puis toutes les 6 heures).
+    pub maj_verifier: bool,
+    /// Nouvelle version installée automatiquement (sinon, proposée).
+    pub maj_auto: bool,
 }
 
 impl Default for General {
@@ -584,6 +603,8 @@ impl Default for General {
             proxy_hote: String::new(),
             proxy_port: 8080,
             journal: true,
+            maj_verifier: true,
+            maj_auto: true,
         }
     }
 }
@@ -685,6 +706,7 @@ impl Config {
         let a = &mut self.affichage;
         a.duree_s = a.duree_s.clamp(3, 3600);
         a.max_lignes = a.max_lignes.clamp(1, 15);
+        a.precedents = a.precedents.min(crate::tableau::MAX_PRECEDENTS as u8);
         a.opacite = a.opacite.clamp(60, 100);
         a.ecran = a.ecran.min(8);
         a.lateral_position = a.lateral_position.clamp(5, 95);
@@ -859,6 +881,18 @@ pub const FOURNISSEURS: &[Fournisseur] = &[
         couleur: "#A32D2D",
         conseil_fr: "Identifiant = partie avant @free.fr. L'accès IMAP doit être activé dans l'espace abonné.",
         conseil_en: "User name = the part before @free.fr. IMAP access must be enabled in the subscriber area.",
+    },
+    Fournisseur {
+        cle: "nordnet",
+        nom: "Nordnet",
+        protocole: Protocole::Imap,
+        hote: "imap.nordnet.fr",
+        port: 993,
+        auth: Auth::MotDePasse,
+        webmail: "https://www.nordnet.com/messagerie",
+        couleur: "#D85A30",
+        conseil_fr: "Identifiant = partie avant @nordnet.fr (sans le domaine). Mot de passe de la boîte de messagerie.",
+        conseil_en: "User name = the part before @nordnet.fr (without the domain). Mailbox password.",
     },
     Fournisseur {
         cle: "sfr",

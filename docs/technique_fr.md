@@ -2,12 +2,12 @@
 
 ## A. Installation
 
-- Lancez `VeilleCourrier-1.1.2-setup.exe`. L'installation se fait **pour l'utilisateur courant**, sans droit administrateur, dans `%LOCALAPPDATA%\Programs\VeilleCourrier` (un administrateur peut choisir « pour tous les utilisateurs »).
+- Lancez `VeilleCourrier-1.2.0-setup.exe`. L'installation se fait **pour l'utilisateur courant**, sans droit administrateur, dans `%LOCALAPPDATA%\Programs\VeilleCourrier` (un administrateur peut choisir « pour tous les utilisateurs »).
 - Options : démarrage avec Windows (coché), raccourci sur le Bureau.
 - Le menu Démarrer contient : VeilleCourrier, Réglages, Aide, Documentation FR et EN, Désinstaller.
 - Mise à jour : relancez un setup plus récent ; il ferme le résident (mutex `Local\VeilleCourrier.Resident`) puis remplace l'exécutable. Les réglages sont conservés.
 - Désinstallation : le résident est arrêté, le démarrage automatique retiré ; une question permet de garder ou d'effacer réglages et secrets.
-- Déploiement en nombre : `VeilleCourrier-1.1.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (installation par utilisateur, par exemple dans un script d'ouverture de session). La configuration peut ensuite être importée (onglet Général) ; chaque utilisateur saisit ses propres mots de passe.
+- Déploiement en nombre : `VeilleCourrier-1.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (installation par utilisateur, par exemple dans un script d'ouverture de session). La configuration peut ensuite être importée (onglet Général) ; chaque utilisateur saisit ses propres mots de passe.
 
 ## B. Compiler soi-même, pas à pas
 
@@ -57,7 +57,16 @@ Modules principaux :
 - **OAuth2** : PKCE et paramètre `state` vérifié ; écoute uniquement sur l'adresse de bouclage ; jeton d'accès en mémoire seulement.
 - **Affichage** : caractères de contrôle retirés des noms d'expéditeur, longueur limitée ; aucune interprétation HTML.
 - **Journal** : 1 Mo maximum, sans expéditeur ni contenu.
-- **Aucune** télémétrie ni mise à jour automatique.
+- **Aucune** télémétrie. Seules connexions hors messagerie : la recherche de mise à jour (`api.github.com`, `github.com`), désactivable (voir « Mises à jour automatiques »).
+
+### Stockage et usage des identifiants
+
+- **Fichiers** : `%APPDATA%\VeilleCourrier\secrets\<id>_mdp.bin` (mot de passe), `<id>_jeton.bin` (jeton de renouvellement OAuth2), `<id>_client.bin` (secret client OAuth2 éventuel). Écriture atomique (fichier temporaire puis renommage). `config.toml` et l'export ne contiennent aucun secret ; les fichiers des comptes supprimés sont effacés à l'enregistrement des réglages.
+- **Chiffrement** : `CryptProtectData` / `CryptUnprotectData` (DPAPI), portée **utilisateur** (pas `CRYPTPROTECT_LOCAL_MACHINE`), drapeau `CRYPTPROTECT_UI_FORBIDDEN`, entropie secondaire `VeilleCourrier/secrets/v1`. Sous Windows 10 et 11, DPAPI chiffre le blob en **AES-256** avec intégrité **HMAC-SHA-512** ; la clé maîtresse de l'utilisateur (`%APPDATA%\Microsoft\Protect\<SID>`) est dérivée de son mot de passe de session par PBKDF2 et renouvelée par Windows tous les 90 jours. Sur un poste de domaine, le contrôleur de domaine en conserve une sauvegarde chiffrée.
+- **Ce que l'entropie apporte, et n'apporte pas** : elle évite qu'un autre logiciel déchiffre ces blobs par mégarde en appelant DPAPI sans paramètre ; publique (le code est ouvert), elle n'est **pas** une protection contre un programme malveillant.
+- **Usage** : déchiffrement à la demande, juste avant `LOGIN` IMAP (ou avant l'échange du jeton OAuth2) ; le clair vit dans un `Zeroizing<String>` effacé à la libération ; l'envoi se fait uniquement dans le tunnel TLS vérifié, vers l'hôte du compte. Jetons d'accès OAuth2 : en mémoire seulement. EWS « session Windows » : Negotiate (Kerberos/NTLM) par WinHTTP, aucun secret stocké.
+- **Modèle de menace** : protège contre la lecture par un autre compte Windows, contre la copie du profil ou du disque sur une autre machine (sans le mot de passe Windows) et contre les fuites par configuration, export, journal ou capture d'écran. Ne protège **pas** contre un code malveillant exécuté sous le même compte utilisateur (limite commune à tous les coffres DPAPI, navigateurs compris) : d'où la recommandation des mots de passe d'application et d'OAuth2, révocables.
+- **Effacement** : bouton « Supprimer tous les secrets enregistrés », question à la désinstallation. Une réinitialisation administrative du mot de passe Windows rend les blobs indéchiffrables (comportement DPAPI) : il faut ressaisir les mots de passe.
 
 ## E. Tests réalisés
 
@@ -80,3 +89,12 @@ Modules principaux :
 - Chaque étape est consignée dans `%LOCALAPPDATA%\VeilleCourrier\journal.log` : cartes graphiques trouvées, carte retenue, erreurs et codes de sortie.
 - `VeilleCourrier.exe --diagnostic` affiche et consigne les cartes graphiques vues par l'application.
 - `VeilleCourrier.exe --reglages --logiciel` impose le rendu logiciel.
+
+## Mises à jour automatiques
+
+- Recherche : `GET https://api.github.com/repos/laboseb/VeilleCourrier/releases/latest` (sans compte GitHub), 2 minutes après le démarrage puis toutes les 6 heures, par WinHTTP (proxy configuré dans l'onglet Général).
+- Seul le fichier `…-setup.exe` d'une Release définitive est accepté, et seulement depuis `https://github.com/laboseb/VeilleCourrier/releases/download/`. Sa taille et son empreinte SHA-256 (publiées par GitHub dans la Release) sont contrôlées après le téléchargement puis après l'écriture sur disque ; sinon le fichier est supprimé et rien n'est lancé.
+- Installation : `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELANCER=1` ; le résident libère son verrou d'instance et se ferme, le programme d'installation remplace l'exécutable puis relance VeilleCourrier.
+- Flux réseau à autoriser : `api.github.com`, `github.com` et `release-assets.githubusercontent.com` (HTTPS 443).
+- Pour un parc géré : décochez « Rechercher les nouvelles versions » dans la configuration déployée (`[general] maj_verifier = false`).
+- Ligne de commande : `VeilleCourrier.exe --maj` lance une recherche interactive.

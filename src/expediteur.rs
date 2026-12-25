@@ -13,6 +13,8 @@ pub struct Expediteur {
     /// Identifiant du message sur le serveur (dossier + UID, ou identifiant EWS) :
     /// permet de retirer l'alerte quand le message est lu ailleurs.
     pub cle: Option<String>,
+    /// Heure de signalement (HH:MM), posée par le tableau d'alerte.
+    pub heure: String,
 }
 
 const LONGUEUR_MAX: usize = 60;
@@ -37,6 +39,7 @@ impl Expediteur {
             nom,
             adresse,
             cle: None,
+            heure: String::new(),
         }
     }
 

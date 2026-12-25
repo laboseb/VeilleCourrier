@@ -7,6 +7,7 @@ pub mod icone;
 pub mod systeme {
     pub const WM_APP_RECHARGER: u32 = 0;
     pub const WM_APP_APERCU: u32 = 0;
+    pub const WM_APP_MAJ_RECHERCHER: u32 = 0;
     pub fn fenetre_resident() -> Option<()> {
         Some(())
     }

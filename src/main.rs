@@ -21,6 +21,7 @@ mod http;
 mod imap;
 mod journal;
 mod lang;
+mod maj;
 mod net;
 mod oauth;
 mod secrets;

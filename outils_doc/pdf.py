@@ -75,7 +75,7 @@ def couverture(c, d):
     for i in range(6):
         c.setStrokeAlpha(0.10+0.04*i); c.setLineWidth(0.6); c.circle(W/2,H*0.62,70+i*26,fill=0,stroke=1)
     c.setStrokeAlpha(1); c.setFillAlpha(1)
-    c.drawImage('/home/claude/veillecourrier/assets/veillecourrier.png', W/2-55*mm/2, H*0.62-55*mm/2, 55*mm,55*mm, mask='auto')
+    c.drawImage('/home/user/veillecourrier/assets/veillecourrier.png', W/2-55*mm/2, H*0.62-55*mm/2, 55*mm,55*mm, mask='auto')
     c.setFillColor(OR); c.setFont('Crimson-SB',46); c.drawCentredString(W/2,H*0.39,'VeilleCourrier')
     c.setFillColor(OR); c.rect(W/2-45*mm,H*0.375,90*mm,0.8,fill=1,stroke=0)
     c.setFillColor(colors.HexColor('#EEF1F7')); c.setFont('Crimson',17)
@@ -83,7 +83,7 @@ def couverture(c, d):
     c.setFillColor(colors.HexColor('#A9B4CC')); c.setFont('Crimson-I',13)
     c.drawCentredString(W/2,H*0.318,T('Documentation utilisateur et technique','User and technical documentation'))
     c.setFont('Crimson',11.5); c.setFillColor(OR_P)
-    c.drawCentredString(W/2,28*mm,T('Version 1.1.1  ·  Décembre 2026  ·  Windows 10 et 11','Version 1.1.1  ·  December 2026  ·  Windows 10 and 11'))
+    c.drawCentredString(W/2,28*mm,T('Version 1.2.0  ·  Décembre 2026  ·  Windows 10 et 11','Version 1.2.0  ·  December 2026  ·  Windows 10 and 11'))
     c.setFillColor(OR); c.rect(0,0,W,3,fill=1,stroke=0); c.rect(0,H-3,W,3,fill=1,stroke=0)
     c.restoreState()
 
@@ -92,9 +92,9 @@ def page(c, d):
     c.setFillColor(IVOIRE); c.rect(0,0,W,H,fill=1,stroke=0)
     c.setFillColor(NUIT); c.rect(0,H-13*mm,W,13*mm,fill=1,stroke=0)
     c.setFillColor(OR); c.rect(0,H-13*mm-1.2,W,1.2,fill=1,stroke=0)
-    c.drawImage('/home/claude/veillecourrier/assets/veillecourrier.png', 18*mm, H-10.5*mm, 8*mm, 8*mm, mask='auto')
+    c.drawImage('/home/user/veillecourrier/assets/veillecourrier.png', 18*mm, H-10.5*mm, 8*mm, 8*mm, mask='auto')
     c.setFont('Crimson-SB',12); c.setFillColor(OR); c.drawString(29*mm,H-8.3*mm,'VeilleCourrier')
-    c.setFont('Crimson-I',10); c.setFillColor(colors.HexColor('#A9B4CC')); c.drawRightString(W-18*mm,H-8.3*mm,T('Documentation 1.1.1','Documentation 1.1.1'))
+    c.setFont('Crimson-I',10); c.setFillColor(colors.HexColor('#A9B4CC')); c.drawRightString(W-18*mm,H-8.3*mm,T('Documentation 1.2.0','Documentation 1.2.0'))
     c.setStrokeColor(OR_B); c.setLineWidth(0.5); c.line(18*mm,14*mm,W-18*mm,14*mm)
     c.setFont('Crimson',10); c.setFillColor(GRIS); c.drawCentredString(W/2,9*mm,str(d.page))
     c.restoreState()
@@ -104,7 +104,7 @@ cadre = Frame(20*mm, 20*mm, W-40*mm, H-42*mm, id='f')
 doc.addPageTemplates([PageTemplate('couv',[Frame(0,0,W,H,id='c')],onPage=couverture), PageTemplate('page',[cadre],onPage=page)])
 
 def image(nom, legende, larg=165):
-    p=f'/home/claude/vues/{nom}_{lang}.png'; w,h=PI.open(p).size
+    p=f'/tmp/vues/{nom}_{lang}.png'; w,h=PI.open(p).size
     lw=min(larg*mm, W-40*mm); lh=lw*h/w
     if lh>175*mm: lh=175*mm; lw=lh*w/h
     return KeepTogether([Spacer(1,4), Image(p,lw,lh), Paragraph(repli(esc(legende)), st['leg'])])
@@ -124,15 +124,16 @@ def h1(t):
     return [Paragraph(repli(esc(t)), st['h1']), r, Spacer(1,10)]
 
 IMAGES = {
- '2.': [('alerte_nuit',T("Style « carte dans un coin » (thème bleu nuit et or) : survol de la 2e ligne, compte Outlook.com en erreur (rond creux).","\"Card in a corner\" style (midnight blue and gold theme): 2nd line hovered, Outlook.com account failing (hollow dot).")),
+ '2.': [('alerte_nuit',T("Style « carte dans un coin » (thème bleu nuit et or) : un bloc par compte, le plus récent en haut, ses messages précédents en plus petit ; survol du 2e bloc, compte Outlook.com en erreur (rond creux).","\"Card in a corner\" style (midnight blue and gold theme): one block per account, most recent on top, earlier messages in smaller text; 2nd block hovered, Outlook.com account failing (hollow dot).")),
         ('alerte_ivoire',T("Thème « Ivoire et bleu nuit », alerte épinglée.","\"Ivory and midnight blue\" theme, pinned alert.")),
         ('volet_lateral',T("Style « volet latéral » : le liseré et ses marques (à gauche), le volet ouvert quand la souris bute sur le bord (à droite).","\"Side panel\" style: the strip and its marks (left), the panel opened when the mouse pushes against the edge (right).")),
         ('alerte_zoom',T("Zoom de l'alerte à 160 % pour un meilleur confort de lecture.","Alert zoomed to 160% for easier reading.")),
-        ('reglages_affichage',T("Onglet Affichage (vue réelle) : style d'alerte, réglages du volet latéral, thème et zoom.","Display tab (actual view): alert style, side panel settings, theme and zoom.")),
+        ('reglages_affichage',T("Onglet Affichage (vue réelle) : style d'alerte, thème, zoom, nombre de comptes et de messages précédents.","Display tab (actual view): alert style, theme, zoom, number of accounts and earlier messages.")),
         ('reglages_ivoire',T("La fenêtre des réglages suit le thème choisi : ici « Ivoire et bleu nuit » (vue réelle).","The settings window follows the chosen theme: here \"Ivory and midnight blue\" (actual view)."))],
  '3.': [('menu',T("Menu de l'icône (clic droit) et sous-menu Pause.","Icon menu (right-click) and Pause submenu."))],
  '4.': [('reglages_comptes',T("Onglet Comptes (vue réelle) : une carte par compte, résultat du dernier test (réussi ou en échec).","Accounts tab (actual view): one card per account, result of the last test (passed or failed).")),
         ('reglages_edition',T("Éditeur de compte Gmail (vue réelle) : conseil du fournisseur, mot de passe d'application chiffré.","Gmail account editor (actual view): provider advice, encrypted app password."))],
+ '14.': [('reglages_general',T("Onglet Général (vue réelle) : recherche et installation automatique des mises à jour.","General tab (actual view): automatic update check and installation."))],
  '9.': [('reglages_confidentialite',T("Onglet Confidentialité (vue réelle) : mode d'affichage de l'expéditeur et garanties.","Privacy tab (actual view): sender display mode and guarantees."))],
 }
 
@@ -186,22 +187,24 @@ story.append(Paragraph(inline(T(
  "Par conception, **le contenu des messages n'est jamais téléchargé** : seul l'expéditeur est lu, en lecture seule, par une connexion chiffrée. Pour lire le message, on ouvre sa messagerie habituelle (un clic sur l'alerte suffit).",
  "By design, **message content is never downloaded**: only the sender is read, read-only, over an encrypted connection. To read the message, open your usual mail application (one click on the alert is enough).")), st['corps']))
 story.append(image('alerte_nuit',T("L'alerte VeilleCourrier, au-dessus de la zone de notification.","The VeilleCourrier alert, above the notification area.")))
-for b in [T('Gmail, Infomaniak, Orange, Yahoo, iCloud, Free, SFR, La Poste et tout serveur IMAP (TLS).','Gmail, Infomaniak, Orange, Yahoo, iCloud, Free, SFR, La Poste and any IMAP server (TLS).'),
+for b in [T('Gmail, Infomaniak, Orange, Yahoo, iCloud, Free, SFR, Nordnet, La Poste et tout serveur IMAP (TLS).','Gmail, Infomaniak, Orange, Yahoo, iCloud, Free, SFR, Nordnet, La Poste and any IMAP server (TLS).'),
           T('Outlook.com / Hotmail et Google Workspace par OAuth2.','Outlook.com / Hotmail and Google Workspace through OAuth2.'),
           T('Exchange sur site par EWS, avec la session Windows (aucun mot de passe stocké).','On-premises Exchange through EWS, with the Windows session (no password stored).'),
           T('Trois styles d\'alerte : carte dans un coin, fenêtre flottante, volet latéral discret à liseré ; zoom de 80 à 250 %.','Three alert styles: corner card, floating window, discreet side panel with a strip; zoom from 80 to 250%.'),
           T('Deux thèmes : bleu nuit et or, ou ivoire et bleu nuit.','Two themes: midnight blue and gold, or ivory and midnight blue.'),
+          T('Un message lu ailleurs (webmail, Outlook, Thunderbird…) disparaît de l\'alerte.','A message read elsewhere (webmail, Outlook, Thunderbird…) leaves the alert.'),
+          T('Mises à jour automatiques depuis les Releases GitHub du projet.','Automatic updates from the project\'s GitHub Releases.'),
           T('Interface et aide intégrée en français et en anglais.','Interface and built-in help in French and English.')]:
     story.append(Paragraph(inline(b), st['puce'], bulletText='◆'))
 story.append(PageBreak())
-aide=open(f'/home/claude/veillecourrier/docs/aide_{lang}.md').read()
+aide=open(f'/home/user/veillecourrier/docs/aide_{lang}.md').read()
 convertir(aide, story, premier_h1=T('Guide utilisateur','User guide'), aide=True)
 story.append(CondPageBreak(120*mm))
 story.append(Paragraph(T("Aide en ligne intégrée","Built-in online help"), st['h2']))
 story.append(Paragraph(inline(T("Ce guide est aussi disponible dans l'application : onglet **Aide** des réglages, ou **Aide** dans le menu de l'icône.","This guide is also available in the application: **Help** tab of the settings, or **Help** in the icon menu.")), st['corps']))
 story.append(image('reglages_aide',T("L'aide en ligne, dans la fenêtre des réglages (vue réelle).","The online help, in the settings window (actual view).")))
 story.append(PageBreak())
-tech=open(f'/home/claude/veillecourrier/docs/technique_{lang}.md').read()
+tech=open(f'/home/user/veillecourrier/docs/technique_{lang}.md').read()
 convertir(tech, story)
 doc.multiBuild(story)
 print('ok', out)

@@ -1,7 +1,7 @@
 import sys, base64, html
 lang = sys.argv[1]  # fr / en
 T = (lambda fr, en: fr) if lang == 'fr' else (lambda fr, en: en)
-ICON = base64.b64encode(open('/home/claude/veillecourrier/assets/veillecourrier.png','rb').read()).decode()
+ICON = base64.b64encode(open('/home/user/veillecourrier/assets/veillecourrier.png','rb').read()).decode()
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:transparent;font-family:'Open Sans',sans-serif;-webkit-font-smoothing:antialiased}
@@ -22,6 +22,11 @@ body{background:transparent;font-family:'Open Sans',sans-serif;-webkit-font-smoo
 .exp{flex:1;margin-left:8px;font-size:12px;color:var(--texte);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .exp.err{color:var(--erreur)}
 .heure{width:44px;text-align:right;font-size:11px;color:var(--doux)}
+.prec{height:20px;display:flex;align-items:center;padding:0 14px 0 156px;margin:0 4px;font-size:10.5px;color:var(--texte);opacity:.85}
+.prec .e{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.prec .h{width:44px;text-align:right;color:var(--doux)}
+.prec.reste .e{color:var(--doux);opacity:1}
+.bloc{padding-bottom:4px}.bloc.survol{background:var(--survol);margin:0 4px}.bloc.survol .ligne,.bloc.survol .prec{margin:0}
+.sepb{height:1px;background:var(--bord);margin:0 14px}
 .pied{height:24px;padding:0 14px;display:flex;align-items:center;font-size:11px;color:var(--doux)}
 .nuit{--fond:#0B1630;--survol:#1C2F5E;--bord:#2A3F73;--filet:#F2A93B;--compte:#F2A93B;--texte:#EEF1F7;--doux:#A9B4CC;--erreur:#F06B5B}
 .ivoire{--fond:#FBF7EE;--survol:#F2EAD8;--bord:#C8913A;--filet:#E8892B;--compte:#A86312;--texte:#0B1630;--doux:#4A5778;--erreur:#B42B1E}
@@ -76,24 +81,32 @@ b{color:#fff}
 def tr_(fr,en): return T(fr,en)
 def alerte(theme, lignes, titre='VEILLECOURRIER', pied=None, epingle=False, survol=None):
     h=f'<div class="alerte {theme}"><div class="filet"></div><div class="tete"><div class="titre">{titre}</div><div class="btn {"on" if epingle else ""}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M10 1.5l4.5 4.5-2 .7-2.6 2.6.3 3.2-1.2 1.2-3-3-3.8 3.8M4.2 7.6l1.2-1.2 3.2.3 2.6-2.6.7-2z"/></svg></div><div class="btn">✕</div></div><div class="sep"></div>'
-    for i,(coul,let,cpt,exp,hr,err) in enumerate(lignes):
+    for i,b in enumerate(lignes):
+        coul,let,cpt,exp,hr,err=b[:6]; prec=b[6] if len(b)>6 else []; reste=b[7] if len(b)>7 else 0
+        if i: h+='<div class="sepb"></div>'
         txtcol = '#0B1630' if coul in ('#F2A93B','#EF9F27') else '#fff'
         pt = f'<div class="pt creux" style="border-color:{coul}"></div>' if err else f'<div class="pt" style="background:{coul};color:{txtcol}">{let}</div>'
-        h+=f'<div class="ligne {"survol" if survol==i else ""}">{pt}<div class="compte">{cpt}</div><div class="exp {"err" if err else ""}">{html.escape(exp)}</div><div class="heure">{hr}</div></div>'
+        h+=f'<div class="bloc {"survol" if survol==i else ""}"><div class="ligne">{pt}<div class="compte">{cpt}</div><div class="exp {"err" if err else ""}">{html.escape(exp)}</div><div class="heure">{hr}</div></div>'
+        for e,t in prec: h+=f'<div class="prec"><div class="e">{html.escape(e)}</div><div class="h">{t}</div></div>'
+        if reste: h+=f'<div class="prec reste"><div class="e">{T(f"+ {reste} autre(s) message(s) non lu(s)",f"+ {reste} more unread message(s)")}</div></div>'
+        h+='</div>'
     h+=f'<div class="pied">{pied or T("Disparaît dans 24 s · cliquez pour ouvrir","Closes in 24 s · click to open")}</div></div>'
     return h
-L=[('#E24B4A','G','Gmail perso','Jean Dupont','12:04',False),
-   ('#378ADD','E',T('Messagerie pro','Work mail'),T('Secrétariat Martin (+2)','Front office (+2)'),'12:05',False),
-   ('#639922','I','Infomaniak','n.martin@…','12:06',False),
-   ('#185FA5','O','Outlook.com',T('connexion perdue','connection lost'),'12:07',True)]
+PRO=[(T('Service RH','HR department'),'11:52'),('Paul Bernard','11:30'),(T('Comptabilité','Accounting'),'10:48'),('Marie Leroy','10:15'),(T('Direction','Management'),'09:40')]
+L=[('#378ADD','E',T('Messagerie pro','Work mail'),T('Secrétariat Martin','Front office'),'12:07',False,PRO,1),
+   ('#E24B4A','G','Gmail perso','Jean Dupont','12:04',False,[(T('Club de tennis','Tennis club'),'08:12')]),
+   ('#D85A30','N','Nordnet','n.martin@…','11:46',False),
+   ('#185FA5','O','Outlook.com',T('connexion perdue','connection lost'),'11:40',True)]
+L2=[('#378ADD','E',T('Messagerie pro','Work mail'),T('Secrétariat Martin','Front office'),'12:07',False,PRO[:2]),
+   ('#E24B4A','G','Gmail perso','Jean Dupont','12:04',False)]
 def page(nom, corps, w=None, h=None):
-    open(f'/home/claude/vues/{nom}_{lang}.html','w').write(f'<!doctype html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body><div class="scene" id="s">{corps}</div></body></html>')
+    open(f'/tmp/vues/{nom}_{lang}.html','w').write(f'<!doctype html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body><div class="scene" id="s">{corps}</div></body></html>')
 page('alerte_nuit', f'<div class="bureau" style="padding-bottom:70px">{alerte("nuit",L,survol=1)}<div class="barre"><img src="data:image/png;base64,{ICON}"> FRA &nbsp; 12:07</div></div>')
-page('alerte_ivoire', alerte('ivoire',L[:3],pied=T('Épinglée · cliquez une ligne pour ouvrir la messagerie','Pinned · click a line to open the mailbox'),epingle=True))
+page('alerte_ivoire', alerte('ivoire',[L2[0],L[1],L[2]],pied=T('Épinglée · cliquez une ligne pour ouvrir la messagerie','Pinned · click a line to open the mailbox'),epingle=True))
 menu=f'''<div class="bureau" style="width:640px;height:420px;padding:0"><div class="menu" style="right:20px;bottom:54px">
 <div class="h">{T("Afficher les dernières alertes (7)","Show latest alerts (7)")}</div><div>{T("Vérifier maintenant","Check now")}</div><hr>
 <div class="chk">{T("Annonce vocale","Voice announcement")}</div><div class="fl">{T("Pause","Pause")}</div><hr>
-<div>{T("Réglages…","Settings…")}</div><div>{T("Aide","Help")}</div><hr><div>{T("Quitter VeilleCourrier","Quit VeilleCourrier")}</div></div>
+<div>{T("Réglages…","Settings…")}</div><div>{T("Aide","Help")}</div><div>{T("Rechercher une mise à jour","Check for updates")}</div><hr><div>{T("Quitter VeilleCourrier","Quit VeilleCourrier")}</div></div>
 <div class="menu" style="right:316px;bottom:178px;width:220px"><div>{T("Pendant 1 heure","For 1 hour")}</div><div>{T("Jusqu'à demain 7 h","Until 7 am tomorrow")}</div><div class="gris">{T("Reprendre maintenant","Resume now")}</div></div>
 <div class="barre"><img src="data:image/png;base64,{ICON}"> FRA &nbsp; 12:07</div></div>'''
 page('menu', menu)
@@ -165,7 +178,7 @@ def lisere(marques):
     m=''.join(f'<div style="width:9px;height:9px;border-radius:50%;background:{c};margin:0 auto 6px"></div>' for c in marques)
     return f'<div style="position:absolute;right:0;top:120px;width:12px;height:210px;background:#0B1630;border-left:3px solid #F2A93B;border-top:3px solid #F2A93B;border-bottom:3px solid #F2A93B;padding-top:14px">{m}</div>'
 replie=f'<div class="bureau" style="width:520px;height:460px;padding:0;position:relative;overflow:hidden">{lisere(["#E24B4A","#378ADD"])}<div style="position:absolute;right:26px;top:210px;color:#fff;font-size:12px;text-align:right;text-shadow:0 1px 2px #000">{T("Liseré au bord de l&#39;écran :<br>une marque par compte ayant du nouveau","Strip at the screen edge:<br>one mark per account with new mail")} →</div><div class="barre"><img src="data:image/png;base64,{ICON}"> FRA &nbsp; 12:07</div></div>'
-ouvert=f'<div class="bureau" style="width:520px;height:460px;padding:0;position:relative;overflow:hidden"><div style="position:absolute;right:0;top:110px">{alerte("nuit",L[:2],pied=T("Se replie quand la souris s&#39;éloigne · cliquez pour ouvrir","Folds away when the mouse leaves · click to open"),survol=0)}</div><div style="position:absolute;right:120px;top:300px;color:#fff;font-size:12px;text-shadow:0 1px 2px #000">{T("Souris poussée contre le bord (500 ms) : le volet s&#39;ouvre","Mouse pushed against the edge (500 ms): the panel opens")}</div><div class="barre"><img src="data:image/png;base64,{ICON}"> FRA &nbsp; 12:07</div></div>'
+ouvert=f'<div class="bureau" style="width:520px;height:460px;padding:0;position:relative;overflow:hidden"><div style="position:absolute;right:0;top:60px">{alerte("nuit",L2,pied=T("Se replie quand la souris s&#39;éloigne · cliquez pour ouvrir","Folds away when the mouse leaves · click to open"),survol=0)}</div><div style="position:absolute;right:120px;top:330px;color:#fff;font-size:12px;text-shadow:0 1px 2px #000">{T("Souris poussée contre le bord (500 ms) : le volet s&#39;ouvre","Mouse pushed against the edge (500 ms): the panel opens")}</div><div class="barre"><img src="data:image/png;base64,{ICON}"> FRA &nbsp; 12:07</div></div>'
 page('volet_lateral', f'<div style="display:flex;gap:24px">{replie}{ouvert}</div>')
 # --- Zoom 160 % ---
-page('alerte_zoom', f'<div style="zoom:1.6">{alerte("nuit",L[:2],pied=T("Zoom 160 % · Disparaît dans 24 s","Zoom 160% · Closes in 24 s"))}</div>')
+page('alerte_zoom', f'<div style="zoom:1.6">{alerte("nuit",L2,pied=T("Zoom 160 % · Disparaît dans 24 s","Zoom 160% · Closes in 24 s"))}</div>')

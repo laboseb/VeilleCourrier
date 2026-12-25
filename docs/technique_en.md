@@ -2,12 +2,12 @@
 
 ## A. Installation
 
-- Run `VeilleCourrier-1.1.2-setup.exe`. It installs **for the current user**, without administrator rights, in `%LOCALAPPDATA%\Programs\VeilleCourrier` (an administrator may choose "for all users").
+- Run `VeilleCourrier-1.2.0-setup.exe`. It installs **for the current user**, without administrator rights, in `%LOCALAPPDATA%\Programs\VeilleCourrier` (an administrator may choose "for all users").
 - Options: start with Windows (ticked), desktop shortcut.
 - The Start menu contains: VeilleCourrier, Settings, Help, Documentation FR and EN, Uninstall.
 - Updating: run a newer setup; it closes the resident (mutex `Local\VeilleCourrier.Resident`) and replaces the executable. Settings are kept.
 - Uninstalling: the resident is stopped and the automatic start removed; a question lets you keep or erase settings and secrets.
-- Mass deployment: `VeilleCourrier-1.1.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (per-user install, for example in a logon script). The settings can then be imported (General tab); each user enters their own passwords.
+- Mass deployment: `VeilleCourrier-1.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (per-user install, for example in a logon script). The settings can then be imported (General tab); each user enters their own passwords.
 
 ## B. Building it yourself, step by step
 
@@ -57,7 +57,16 @@ Main modules:
 - **OAuth2**: PKCE and checked `state` parameter; listens only on the loopback address; access token kept in memory only.
 - **Display**: control characters removed from sender names, length limited; no HTML interpretation.
 - **Log**: 1 MB maximum, no sender or content.
-- **No** telemetry and no automatic update.
+- **No** telemetry. The only non-mail connections: the update check (`api.github.com`, `github.com`), which can be turned off (see "Automatic updates").
+
+### Credential storage and use
+
+- **Files**: `%APPDATA%\VeilleCourrier\secrets\<id>_mdp.bin` (password), `<id>_jeton.bin` (OAuth2 refresh token), `<id>_client.bin` (optional OAuth2 client secret). Atomic write (temporary file then rename). `config.toml` and exports hold no secret; files of deleted accounts are erased when the settings are saved.
+- **Encryption**: `CryptProtectData` / `CryptUnprotectData` (DPAPI), **user** scope (not `CRYPTPROTECT_LOCAL_MACHINE`), `CRYPTPROTECT_UI_FORBIDDEN` flag, secondary entropy `VeilleCourrier/secrets/v1`. On Windows 10 and 11, DPAPI encrypts the blob with **AES-256** and **HMAC-SHA-512** integrity; the user's master key (`%APPDATA%\Microsoft\Protect\<SID>`) is derived from the sign-in password with PBKDF2 and rotated by Windows every 90 days. On a domain-joined PC, the domain controller keeps an encrypted backup of it.
+- **What the entropy does, and does not do**: it stops other software from decrypting these blobs by accident by calling DPAPI without parameters; being public (the code is open), it is **not** a protection against malware.
+- **Use**: decrypted on demand, right before the IMAP `LOGIN` (or the OAuth2 token exchange); the plain text lives in a `Zeroizing<String>` wiped when dropped; it is sent only inside the verified TLS tunnel, to the account's host. OAuth2 access tokens: in memory only. EWS "Windows session": Negotiate (Kerberos/NTLM) through WinHTTP, no secret stored.
+- **Threat model**: protects against reading by another Windows account, against copying the profile or disk to another machine (without the Windows password) and against leaks through settings, exports, logs or screenshots. Does **not** protect against malicious code running under the same user account (a limit shared by every DPAPI vault, browsers included): hence the recommendation of app passwords and OAuth2, which can be revoked.
+- **Erasing**: "Delete all stored secrets" button, question at uninstall. An administrative reset of the Windows password makes the blobs undecryptable (DPAPI behaviour): passwords must be entered again.
 
 ## E. Tests performed
 
@@ -80,3 +89,12 @@ Main modules:
 - Every step is written to `%LOCALAPPDATA%\VeilleCourrier\journal.log`: graphics adapters found, adapter chosen, errors and exit codes.
 - `VeilleCourrier.exe --diagnostic` shows and logs the graphics adapters seen by the application.
 - `VeilleCourrier.exe --reglages --logiciel` forces software rendering.
+
+## Automatic updates
+
+- Check: `GET https://api.github.com/repos/laboseb/VeilleCourrier/releases/latest` (no GitHub account), 2 minutes after start-up then every 6 hours, through WinHTTP (proxy set in the General tab).
+- Only the `…-setup.exe` file of a final Release is accepted, and only from `https://github.com/laboseb/VeilleCourrier/releases/download/`. Its size and SHA-256 fingerprint (published by GitHub in the Release) are checked after download and again after writing to disk; otherwise the file is deleted and nothing runs.
+- Installation: `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELANCER=1`; the resident releases its instance lock and exits, the installer replaces the executable, then restarts VeilleCourrier.
+- Network flows to allow: `api.github.com`, `github.com` and `release-assets.githubusercontent.com` (HTTPS 443).
+- Managed fleet: untick "Look for new versions" in the deployed settings (`[general] maj_verifier = false`).
+- Command line: `VeilleCourrier.exe --maj` runs an interactive check.

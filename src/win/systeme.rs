@@ -9,6 +9,8 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::lang::tr;
+
 pub const CLASSE_RESIDENT: PCWSTR = w!("VeilleCourrier.Resident");
 pub const CLE_RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -18,6 +20,10 @@ pub const WM_APP_ICONE: u32 = WM_APP + 2;
 pub const WM_APP_RECHARGER: u32 = WM_APP + 3;
 pub const WM_APP_APERCU: u32 = WM_APP + 4;
 pub const WM_APP_HISTORIQUE: u32 = WM_APP + 5;
+/// Recherche de mise à jour demandée (menu, réglages).
+pub const WM_APP_MAJ_RECHERCHER: u32 = WM_APP + 6;
+/// Mise à jour téléchargée et vérifiée : installation.
+pub const WM_APP_MAJ_PRETE: u32 = WM_APP + 7;
 
 /// Chiffre (`proteger = true`) ou déchiffre avec DPAPI, lié à l'utilisateur courant.
 pub fn dpapi(donnees: &[u8], entropie: &[u8], proteger: bool) -> Option<Vec<u8>> {
@@ -133,32 +139,210 @@ pub fn utilisateur_occupe() -> bool {
 }
 
 /// Ouvre une URL ou un programme (dans un fil séparé pour ne jamais bloquer l'interface).
+/// Cible vide : logiciel de messagerie déclaré par défaut dans Windows (Thunderbird, Outlook…).
 pub fn ouvrir(cible: &str) {
     let cible = cible.trim().to_string();
-    if cible.is_empty() {
-        return;
-    }
     std::thread::spawn(move || {
-        // SAFETY : COM initialisé pour ce fil ; chaînes valides pendant l'appel.
+        // SAFETY : COM initialisé pour ce fil (ShellExecute peut en avoir besoin).
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(
                 None,
                 windows::Win32::System::Com::COINIT_APARTMENTTHREADED
                     | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE,
             );
-            let r = ShellExecuteW(
-                None,
-                w!("open"),
-                &HSTRING::from(cible.as_str()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            );
-            if (r.0 as isize) <= 32 {
-                crate::journal::erreur(&format!("ouverture impossible : {cible}"));
-            }
+        }
+        if cible.is_empty() {
+            ouvrir_messagerie();
+        } else if !executer_shell(&cible, None) {
+            crate::journal::erreur(&format!("ouverture impossible : {cible}"));
         }
     });
+}
+
+/// ShellExecute « open » ; vrai si Windows a accepté.
+fn executer_shell(cible: &str, parametres: Option<&str>) -> bool {
+    let p = parametres.map(HSTRING::from);
+    // SAFETY : chaînes valides pendant l'appel.
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(cible),
+            p.as_ref().map_or(PCWSTR::null(), |h| PCWSTR(h.as_ptr())),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    (r.0 as isize) > 32
+}
+
+/// Programme qui gère le protocole mailto: (choix de l'utilisateur dans Paramètres >
+/// Applications par défaut).
+#[derive(Debug, PartialEq, Eq)]
+pub enum GestionnaireMail {
+    /// Logiciel de messagerie classique, lancé par son exécutable (Thunderbird, Outlook…).
+    Logiciel(String),
+    /// Navigateur (webmail par mailto:) ou application du Store (nouvel Outlook,
+    /// Courrier) : ils ne s'ouvrent correctement que par le protocole mailto:.
+    ParProtocole,
+    /// Aucun gestionnaire déclaré.
+    Aucun,
+}
+
+pub fn gestionnaire_mailto() -> GestionnaireMail {
+    let mut tampon = [0u16; 1024];
+    let mut n = tampon.len() as u32;
+    // SAFETY : tampon et longueur valides.
+    let r = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE,
+            ASSOCSTR_EXECUTABLE,
+            w!("mailto"),
+            PCWSTR::null(),
+            Some(windows::core::PWSTR(tampon.as_mut_ptr())),
+            &mut n,
+        )
+    };
+    if r.is_err() {
+        return GestionnaireMail::Aucun;
+    }
+    let fin = tampon.iter().position(|&c| c == 0).unwrap_or(tampon.len());
+    classer_gestionnaire(&String::from_utf16_lossy(&tampon[..fin]), |p| {
+        std::path::Path::new(p).is_file()
+    })
+}
+
+/// Classe l'exécutable associé à mailto: (logique pure, testée).
+pub fn classer_gestionnaire(chemin: &str, existe: impl Fn(&str) -> bool) -> GestionnaireMail {
+    let bas = chemin.trim().to_ascii_lowercase();
+    if bas.is_empty() {
+        return GestionnaireMail::Aucun;
+    }
+    let fichier = bas.rsplit(['\\', '/']).next().unwrap_or("");
+    const NAVIGATEURS: &[&str] = &[
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "launcher.exe",
+        "vivaldi.exe",
+        "iexplore.exe",
+        "chromium.exe",
+        "waterfox.exe",
+        "librewolf.exe",
+    ];
+    const INTERMEDIAIRES: &[&str] = &[
+        "rundll32.exe",
+        "explorer.exe",
+        "openwith.exe",
+        "launchwinapp.exe",
+        "cmd.exe",
+    ];
+    if bas.contains("\\windowsapps\\")
+        || NAVIGATEURS.contains(&fichier)
+        || INTERMEDIAIRES.contains(&fichier)
+    {
+        return GestionnaireMail::ParProtocole;
+    }
+    if existe(chemin.trim()) {
+        GestionnaireMail::Logiciel(chemin.trim().to_string())
+    } else {
+        GestionnaireMail::ParProtocole
+    }
+}
+
+/// Ancien enregistrement « Clients\Mail » (programme de messagerie par défaut des
+/// versions précédentes de Windows) : ligne de commande d'ouverture du logiciel.
+fn messagerie_clients_mail() -> Option<String> {
+    let lire = |racine: HKEY, cle: &str, valeur: Option<&str>| -> Option<String> {
+        let mut tampon = [0u16; 1024];
+        let mut taille = (tampon.len() * 2) as u32;
+        let v = valeur.map(HSTRING::from);
+        // SAFETY : tampon d'octets fourni avec sa taille.
+        let r = unsafe {
+            RegGetValueW(
+                racine,
+                &HSTRING::from(cle),
+                v.as_ref().map_or(PCWSTR::null(), |h| PCWSTR(h.as_ptr())),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                None,
+                Some(tampon.as_mut_ptr() as *mut _),
+                Some(&mut taille),
+            )
+        };
+        if r != ERROR_SUCCESS {
+            return None;
+        }
+        let fin = tampon.iter().position(|&c| c == 0).unwrap_or(tampon.len());
+        Some(String::from_utf16_lossy(&tampon[..fin])).filter(|t| !t.trim().is_empty())
+    };
+    let nom = lire(HKEY_CURRENT_USER, r"Software\Clients\Mail", None)
+        .or_else(|| lire(HKEY_LOCAL_MACHINE, r"Software\Clients\Mail", None))?;
+    let cle = format!(r"Software\Clients\Mail\{nom}\shell\open\command");
+    lire(HKEY_CURRENT_USER, &cle, None).or_else(|| lire(HKEY_LOCAL_MACHINE, &cle, None))
+}
+
+/// Sépare « "C:\…\prog.exe" /arg » en (programme, arguments).
+pub fn decouper_commande(commande: &str) -> (String, String) {
+    let c = commande.trim();
+    if let Some(reste) = c.strip_prefix('"')
+        && let Some(fin) = reste.find('"')
+    {
+        return (
+            reste[..fin].to_string(),
+            reste[fin + 1..].trim().to_string(),
+        );
+    }
+    // Sans guillemets : on cherche la fin du nom en .exe (chemins avec espaces).
+    let bas = c.to_ascii_lowercase();
+    if let Some(i) = bas.find(".exe") {
+        let fin = i + 4;
+        return (c[..fin].to_string(), c[fin..].trim().to_string());
+    }
+    (c.to_string(), String::new())
+}
+
+/// Ouvre le logiciel de messagerie par défaut sur sa boîte de réception.
+fn ouvrir_messagerie() {
+    match gestionnaire_mailto() {
+        GestionnaireMail::Logiciel(exe) => {
+            crate::journal::info(&format!("ouverture de la messagerie par défaut : {exe}"));
+            if executer_shell(&exe, None) {
+                return;
+            }
+        }
+        GestionnaireMail::ParProtocole => {}
+        GestionnaireMail::Aucun => {
+            // Ancien enregistrement, utilisé seulement quand mailto: n'a aucun gestionnaire.
+            if let Some(commande) = messagerie_clients_mail() {
+                // Les paramètres « %1 » éventuels n'ont pas de sens sans adresse : retirés.
+                let (exe, args) = decouper_commande(&commande);
+                let args = args.replace("\"%1\"", "").replace("%1", "");
+                let args = args.trim();
+                crate::journal::info(&format!(
+                    "ouverture de la messagerie (Clients\\Mail) : {exe}"
+                ));
+                if executer_shell(&exe, (!args.is_empty()).then_some(args)) {
+                    return;
+                }
+            }
+        }
+    }
+    // Navigateur, application du Store (nouvel Outlook, Courrier) ou dernier recours :
+    // le protocole mailto: ouvre le gestionnaire choisi dans Windows (nouveau message).
+    crate::journal::info("ouverture de la messagerie par défaut via mailto:");
+    if !executer_shell("mailto:", None) {
+        crate::journal::erreur("aucun logiciel de messagerie par défaut dans Windows");
+        message(
+            "VeilleCourrier",
+            tr(
+                "Aucun logiciel de messagerie n'est déclaré par défaut dans Windows.\n\nIndiquez l'adresse du webmail ou le programme à ouvrir dans les réglages du compte (champ « Ouvrir au clic »), ou choisissez une application de messagerie par défaut dans Paramètres > Applications > Applications par défaut.",
+                "No default mail app is set in Windows.\n\nEnter the webmail address or the program to open in the account settings (\"Open on click\" field), or choose a default mail app in Settings > Apps > Default apps.",
+            ),
+            false,
+        );
+    }
 }
 
 /// Relance l'exécutable avec des arguments (réglages, aide).
@@ -207,6 +391,37 @@ pub fn poster_resident(msg: u32) -> bool {
     }
 }
 
+/// Question Oui / Non ; vrai si Oui.
+pub fn question(titre: &str, texte: &str) -> bool {
+    // SAFETY : chaînes valides.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(texte),
+            &HSTRING::from(titre),
+            MB_ICONQUESTION | MB_YESNO | MB_SETFOREGROUND | MB_TOPMOST,
+        ) == IDYES
+    }
+}
+
+/// Un verrou d'instance (mutex nommé) existe-t-il encore ?
+pub fn verrou_existe(nom: &str) -> bool {
+    // SAFETY : ouverture en lecture seule, poignée refermée aussitôt.
+    unsafe {
+        match windows::Win32::System::Threading::OpenMutexW(
+            windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE,
+            false,
+            &HSTRING::from(nom),
+        ) {
+            Ok(h) => {
+                let _ = CloseHandle(h);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
 pub fn message(titre: &str, texte: &str, erreur: bool) {
     let style = if erreur {
         MB_ICONERROR
@@ -220,6 +435,56 @@ pub fn message(titre: &str, texte: &str, erreur: bool) {
             &HSTRING::from(texte),
             &HSTRING::from(titre),
             style | MB_OK | MB_SETFOREGROUND,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gestionnaire_de_mailto() {
+        let oui = |_: &str| true;
+        assert_eq!(
+            classer_gestionnaire(r"C:\Program Files\Mozilla Thunderbird\thunderbird.exe", oui),
+            GestionnaireMail::Logiciel(
+                r"C:\Program Files\Mozilla Thunderbird\thunderbird.exe".into()
+            )
+        );
+        assert_eq!(
+            classer_gestionnaire(r"C:\Program Files\Mozilla Firefox\firefox.exe", oui),
+            GestionnaireMail::ParProtocole
+        );
+        assert_eq!(
+            classer_gestionnaire(
+                r"C:\Program Files\WindowsApps\Microsoft.OutlookForWindows_1\olk.exe",
+                oui
+            ),
+            GestionnaireMail::ParProtocole
+        );
+        assert_eq!(
+            classer_gestionnaire(r"C:\x\absent.exe", |_| false),
+            GestionnaireMail::ParProtocole
+        );
+        assert_eq!(classer_gestionnaire("", oui), GestionnaireMail::Aucun);
+    }
+
+    #[test]
+    fn decoupage_de_commande() {
+        assert_eq!(
+            decouper_commande(r#""C:\Program Files\Outlook\OUTLOOK.EXE" /recycle"#),
+            (
+                r"C:\Program Files\Outlook\OUTLOOK.EXE".into(),
+                "/recycle".into()
+            )
+        );
+        assert_eq!(
+            decouper_commande(r"C:\Program Files\Thunderbird\thunderbird.exe -mail"),
+            (
+                r"C:\Program Files\Thunderbird\thunderbird.exe".into(),
+                "-mail".into()
+            )
         );
     }
 }

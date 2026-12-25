@@ -7,7 +7,7 @@
 ; ============================================================================
 
 #define NomAppli    "VeilleCourrier"
-#define VersionAppli "1.1.2"
+#define VersionAppli "1.2.0"
 #define Editeur     "laboseb"
 #define Exe         "VeilleCourrier.exe"
 
@@ -88,6 +88,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:Lancer}"; Flags: nowait postinstall skipifsilent
+; Mise à jour automatique (installation silencieuse lancée par VeilleCourrier avec /RELANCER=1).
+Filename: "{app}\{#Exe}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: RelancerApresMaj
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#Exe} /F"; Flags: runhidden; RunOnceId: "ArretVeilleCourrier"
@@ -98,6 +100,12 @@ Type: files; Name: "{localappdata}\VeilleCourrier\journal.log.old"
 Type: dirifempty; Name: "{localappdata}\VeilleCourrier"
 
 [Code]
+// Relance de VeilleCourrier après une mise à jour automatique.
+function RelancerApresMaj: Boolean;
+begin
+  Result := ExpandConstant('{param:RELANCER|0}') = '1';
+end;
+
 // À la désinstallation, l'utilisateur choisit de garder ou non ses réglages et secrets.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin

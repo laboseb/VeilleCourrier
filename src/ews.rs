@@ -426,6 +426,11 @@ async fn session(
         "{cle} : connecté (EWS, relève toutes les {} s)",
         c.intervalle()
     ));
+    let mut dernier_signal: Option<std::time::Instant> = signales
+        .lock()
+        .map(|g| !g.is_empty())
+        .unwrap_or(false)
+        .then(std::time::Instant::now);
     loop {
         let depuis = memoire
             .lock()
@@ -454,6 +459,7 @@ async fn session(
             }
         }
         if !nouveaux.is_empty() {
+            dernier_signal = Some(std::time::Instant::now());
             if let Ok(mut g) = signales.lock() {
                 g.extend(nouveaux.iter().map(|e| e.id.clone()));
                 if g.len() > MAX_SIGNALES {
@@ -471,22 +477,39 @@ async fn session(
             });
         }
         ctx.etat(cle, &c.id, Etat::Connecte);
-        if !ctx
-            .patienter(Duration::from_secs(c.intervalle() as u64))
-            .await
-        {
+        let mut attente = c.intervalle() as u64;
+        let suivis = signales.lock().map(|g| !g.is_empty()).unwrap_or(false);
+        if crate::config::relecture_rapprochee(suivis, dernier_signal) {
+            // Messages signalés encore non lus : leur état est relu plus souvent.
+            attente = attente.min(crate::config::RELECTURE_LUS_S);
+        }
+        if !ctx.patienter(Duration::from_secs(attente)).await {
             return Ok(());
         }
     }
 }
 
+/// Suivi et messages signalés d'un compte, conservés pour toute la vie du processus
+/// (redémarrage de la surveillance après une veille ou un enregistrement des réglages).
+type MemoireCompte = std::sync::Arc<(
+    std::sync::Mutex<Option<Suivi>>,
+    std::sync::Mutex<Vec<String>>,
+)>;
+
+static MEMOIRES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, MemoireCompte>>,
+> = std::sync::LazyLock::new(Default::default);
+
 pub async fn surveiller(c: Compte, ctx: Contexte) {
     let cle = format!("{}|EWS", c.nom);
-    let memoire = std::sync::Mutex::new(None::<Suivi>);
-    let signales = std::sync::Mutex::new(Vec::<String>::new());
+    let m = match MEMOIRES.lock() {
+        Ok(mut g) => g.entry(c.id.clone()).or_default().clone(),
+        Err(_) => MemoireCompte::default(),
+    };
+    let (memoire, signales) = (&m.0, &m.1);
     let ctx2 = ctx.clone();
     crate::superviseur::boucle(cle.clone(), c.id.clone(), ctx2, || {
-        session(&c, &cle, &ctx, &memoire, &signales)
+        session(&c, &cle, &ctx, memoire, signales)
     })
     .await;
 }

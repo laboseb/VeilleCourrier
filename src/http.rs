@@ -45,7 +45,7 @@ mod imp {
     use windows::Win32::Networking::WinHttp::*;
     use windows::core::{HSTRING, PCWSTR};
 
-    const TAILLE_MAX: usize = 8 * 1024 * 1024;
+    const TAILLE_MAX: usize = 64 * 1024 * 1024;
 
     struct Poignee(*mut c_void);
 

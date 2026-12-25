@@ -35,12 +35,19 @@ const ID_PAUSE_DEMAIN: usize = 11;
 const ID_REPRENDRE: usize = 12;
 const ID_REGLAGES: usize = 20;
 const ID_AIDE: usize = 21;
+const ID_MAJ: usize = 22;
 const ID_QUITTER: usize = 99;
 
 const MINUTEUR_REPRISE: usize = 2;
 const MINUTEUR_PAUSE: usize = 3;
 const MINUTEUR_OCCUPE: usize = 4;
 const MINUTEUR_APERCU: usize = 5;
+const MINUTEUR_MAJ: usize = 6;
+/// Mise à jour prête mais réglages ouverts : nouvel essai régulier.
+const MINUTEUR_MAJ_REPORT: usize = 7;
+/// Première recherche de mise à jour après le démarrage, puis intervalle.
+const MAJ_PREMIERE_MS: u32 = 2 * 60 * 1000;
+const MAJ_INTERVALLE_MS: u32 = 6 * 60 * 60 * 1000;
 const UID_ICONE: u32 = 1;
 
 struct Resident {
@@ -112,6 +119,7 @@ fn contenu_pour(
         marques,
         ouvrir,
         zoom: a.zoom,
+        masquees: 0,
     }
 }
 
@@ -202,7 +210,12 @@ impl Resident {
         let (lignes, historique) = if self.tableau.est_vide() || forcer_historique {
             (
                 self.historique
-                    .vers_tableau(&self.cfg.comptes, a.mode_expediteur, a.max_lignes as usize)
+                    .vers_tableau(
+                        &self.cfg.comptes,
+                        a.mode_expediteur,
+                        a.max_lignes as usize,
+                        a.precedents as usize,
+                    )
                     .lignes,
                 true,
             )
@@ -244,13 +257,20 @@ impl Resident {
                     a.mode_expediteur,
                     &h,
                     a.max_lignes as usize,
+                    a.precedents as usize,
                 );
                 return Some(self.contenu_lateral(false, false));
             }
             return None;
         }
-        self.tableau
-            .ajouter_courrier(&c, &retenus, a.mode_expediteur, &h, a.max_lignes as usize);
+        self.tableau.ajouter_courrier(
+            &c,
+            &retenus,
+            a.mode_expediteur,
+            &h,
+            a.max_lignes as usize,
+            a.precedents as usize,
+        );
         let son = &self.cfg.son;
         voix::annoncer(voix::Annonce {
             texte: tableau::phrase_annonce(c.nom_pour_annonce(), retenus.len()),
@@ -268,10 +288,19 @@ impl Resident {
         Some(self.contenu(self.affiche.clone(), false))
     }
 
-    /// Messages lus (ou supprimés) depuis le logiciel de messagerie : leur alerte est retirée.
+    /// Messages lus (ou supprimés) depuis le logiciel de messagerie (webmail, logiciel
+    /// installé, téléphone) : ils disparaissent de l'alerte, du volet, de l'historique
+    /// et de l'icône.
     fn lus(&mut self, compte_id: &str, cles: &[String]) -> Option<Contenu> {
-        let mode = self.cfg.affichage.mode_expediteur;
-        if !self.tableau.retirer_lus(compte_id, cles, mode) {
+        let a = &self.cfg.affichage;
+        let (mode, precedents, max) = (
+            a.mode_expediteur,
+            a.precedents as usize,
+            a.max_lignes as usize,
+        );
+        let dans_historique = self.historique.retirer(compte_id, cles);
+        let dans_tableau = self.tableau.retirer_lus(compte_id, cles, mode, precedents);
+        if !dans_historique && !dans_tableau {
             return None;
         }
         crate::journal::info(&format!(
@@ -282,11 +311,19 @@ impl Resident {
             self.pastille = Pastille::Aucune;
         }
         if self.lateral() {
-            // Marque du liseré mise à jour ; un volet déjà ouvert reste ouvert.
+            // Marque du liseré et contenu du volet mis à jour ; un volet ouvert reste ouvert.
             return Some(self.contenu_lateral(false, false));
         }
-        if self.historique_affiche || !alerte::visible() {
+        if !alerte::visible() {
             return None;
+        }
+        if self.historique_affiche {
+            // Derniers messages affichés : on les recalcule sans les messages lus.
+            let t = self
+                .historique
+                .vers_tableau(&self.cfg.comptes, mode, max, precedents);
+            self.affiche = t.lignes.clone();
+            return Some(self.contenu(t.lignes, true));
         }
         // Liste vide : la fenêtre d'alerte se ferme.
         self.affiche = self.tableau.lignes.clone();
@@ -541,6 +578,13 @@ fn menu(hwnd: HWND) {
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         ajouter(m, ID_REGLAGES, tr("Réglages…", "Settings…"), false, true);
         ajouter(m, ID_AIDE, tr("Aide", "Help"), false, true);
+        ajouter(
+            m,
+            ID_MAJ,
+            tr("Rechercher une mise à jour", "Check for updates"),
+            false,
+            true,
+        );
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         ajouter(
             m,
@@ -605,6 +649,7 @@ fn commande(hwnd: HWND, id: usize) {
         ID_REPRENDRE => {
             avec(|r| r.pause_jusqua = None);
         }
+        ID_MAJ => rechercher_maj(true),
         ID_REGLAGES => systeme::lancer(&["--reglages"]),
         ID_AIDE => systeme::lancer(&["--reglages", "--aide"]),
         ID_QUITTER => {
@@ -628,9 +673,12 @@ fn afficher_historique() {
             return Some(r.contenu_lateral(true, true));
         }
         let a = &r.cfg.affichage;
-        let t = r
-            .historique
-            .vers_tableau(&r.cfg.comptes, a.mode_expediteur, a.max_lignes as usize);
+        let t = r.historique.vers_tableau(
+            &r.cfg.comptes,
+            a.mode_expediteur,
+            a.max_lignes as usize,
+            a.precedents as usize,
+        );
         r.historique_affiche = true;
         r.affiche = t.lignes.clone();
         Some(r.contenu(t.lignes, true))
@@ -665,6 +713,8 @@ fn apercu(hwnd: HWND) {
         "Jean Dupont <jean.dupont@exemple.fr>",
         "=?UTF-8?Q?Secr=C3=A9tariat_Martin?= <secretariat@exemple.fr>",
         "n.martin@exemple.fr",
+        "Claire Petit <claire.petit@exemple.fr>",
+        "Mairie <accueil@mairie-exemple.fr>",
     ];
     let mut t = Tableau::default();
     let mut comptes = cfg.comptes.clone();
@@ -674,13 +724,25 @@ fn apercu(hwnd: HWND) {
         }
     }
     for (i, c) in comptes.iter().take(3).enumerate() {
-        let e = expediteur::depuis_valeur(exemples[i % exemples.len()]);
-        let liste = if i == 1 {
-            vec![e.clone(), e.clone(), e]
-        } else {
-            vec![e]
-        };
-        t.ajouter_courrier(c, &liste, mode, &heure(), cfg.affichage.max_lignes as usize);
+        // Premier compte : plusieurs messages, pour montrer les précédents en petit.
+        let n = if i == 0 { exemples.len() } else { 1 };
+        let liste: Vec<Expediteur> = (0..n)
+            .map(|k| {
+                let mut e = expediteur::depuis_valeur(exemples[(i + k) % exemples.len()]);
+                e.heure = (Local::now() - chrono::Duration::minutes(((n - 1 - k) * 7) as i64))
+                    .format("%H:%M")
+                    .to_string();
+                e
+            })
+            .collect();
+        t.ajouter_courrier(
+            c,
+            &liste,
+            mode,
+            &heure(),
+            cfg.affichage.max_lignes as usize,
+            cfg.affichage.precedents as usize,
+        );
     }
     if let Some(c) = comptes.get(3) {
         t.ajouter_erreur(
@@ -706,6 +768,17 @@ fn apercu(hwnd: HWND) {
             None,
         );
     }
+}
+
+/// Recherche de mise à jour (automatique ou demandée par l'utilisateur).
+fn rechercher_maj(manuel: bool) {
+    let Some((hwnd, general)) = avec(|r| (r.hwnd, r.cfg.general.clone())) else {
+        return;
+    };
+    if !manuel && !general.maj_verifier {
+        return;
+    }
+    super::maj::rechercher_en_fond(hwnd, general, manuel);
 }
 
 fn recharger() {
@@ -781,6 +854,24 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             WM_APP_HISTORIQUE => {
                 afficher_historique();
+                return LRESULT(0);
+            }
+            WM_APP_MAJ_RECHERCHER => {
+                rechercher_maj(true);
+                return LRESULT(0);
+            }
+            WM_APP_MAJ_PRETE => {
+                match super::maj::installer_depuis_resident() {
+                    super::maj::Installation::Lancee => {
+                        // Le programme d'installation remplace l'exécutable puis relance VeilleCourrier.
+                        crate::journal::info("arrêt pour mise à jour");
+                        let _ = DestroyWindow(hwnd);
+                    }
+                    super::maj::Installation::Reportee => {
+                        SetTimer(Some(hwnd), MINUTEUR_MAJ_REPORT, 5000, None);
+                    }
+                    super::maj::Installation::Aucune => {}
+                }
                 return LRESULT(0);
             }
             WM_APP_ALERTE_CLIC => {
@@ -873,6 +964,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     {
                         installer_style_alerte();
                     }
+                } else if wp.0 == MINUTEUR_MAJ_REPORT {
+                    let _ = KillTimer(Some(hwnd), MINUTEUR_MAJ_REPORT);
+                    let _ = PostMessageW(Some(hwnd), WM_APP_MAJ_PRETE, WPARAM(0), LPARAM(0));
+                } else if wp.0 == MINUTEUR_MAJ {
+                    SetTimer(Some(hwnd), MINUTEUR_MAJ, MAJ_INTERVALLE_MS, None);
+                    rechercher_maj(false);
                 } else if wp.0 == MINUTEUR_OCCUPE {
                     let occupe = avec(|r| r.lateral() && r.cfg.silence.plein_ecran)
                         .unwrap_or(false)
@@ -911,11 +1008,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
 /// Lance le résident (boucle de messages jusqu'à « Quitter »).
 pub fn executer() {
-    let Some(_verrou) = systeme::instance_unique("Local\\VeilleCourrier.Resident") else {
+    let Some(verrou) = systeme::instance_unique(super::maj::VERROU_RESIDENT) else {
         // Déjà lancé : on montre les dernières alertes de l'instance existante.
         systeme::poster_resident(WM_APP_HISTORIQUE);
         return;
     };
+    super::maj::retenir_verrou(verrou);
     let ch = Config::charger();
     let cfg = ch.config;
     lang::definir(cfg.langue);
@@ -1007,6 +1105,8 @@ pub fn executer() {
         installer_style_alerte();
         // Contrôle régulier du plein écran (masque le liseré du volet latéral).
         SetTimer(Some(hwnd), MINUTEUR_OCCUPE, 3000, None);
+        // Recherche de mise à jour peu après le démarrage, puis toutes les 6 heures.
+        SetTimer(Some(hwnd), MINUTEUR_MAJ, MAJ_PREMIERE_MS, None);
         if premier_lancement {
             systeme::lancer(&["--reglages"]);
         }

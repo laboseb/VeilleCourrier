@@ -11,19 +11,21 @@ VeilleCourrier watches your mailboxes (Gmail, Infomaniak, Orange, Outlook.com, E
 
 ## 2. The alert
 
-Each line of the alert shows:
+The alert shows one block per account, the account with the most recent message at the top. A **horizontal line** separates the accounts. Each block shows:
 
 - a **coloured dot** (the colour chosen for the account), with its letter inside so accounts can be told apart without relying on colour;
-- the **account name**, then the **sender** of the latest message, and "(+2)" if more messages arrived;
-- the **time** of arrival.
+- the **account name**, then the **sender of the latest message** and its **time** of arrival;
+- below, in smaller text, **up to 5 earlier unread messages** from that account, newest first, with their time, then "+ N more unread messages" if there are more.
+
+The number of earlier messages (0 to 5) and the number of accounts shown are set in the **Display** tab.
 
 What you can do:
 
-- **Click a line** to open the account's mail (webmail or a program such as Outlook); the line is removed.
+- **Click an account** to open its mail and remove its block: the webmail, the program set in the account (for example Outlook) or, if nothing is set, the **Windows default mail app** (Thunderbird, Outlook…).
 - **Pin** keeps the alert on screen until you close it.
 - **✕** closes the alert.
 - While the mouse is over the alert, the countdown is paused.
-- **Read elsewhere**: as soon as a signalled message is read (or deleted, moved) in your usual mail program, webmail, Outlook or phone, its line is removed from the alert, the side panel and the tray dot. If other unread messages remain, the line shows the most recent of them. In instant mode (IDLE) this is almost immediate; with periodic polling, at the next check. A message already read before it is detected triggers no alert.
+- **Read elsewhere**: as soon as a signalled message is read (or deleted, moved), however it is read (webmail, a program such as Outlook or Thunderbird, phone), it disappears from the alert, the side panel, the latest alerts and the tray dot. If other unread messages remain, the most recent moves to the top. For an hour after an alert, and while signalled messages remain unread, VeilleCourrier re-reads their state **at least every 30 seconds**, even if the server does not report a read made elsewhere; after that, at the account's normal pace. In instant mode (IDLE) it is often immediate. A message already read before it is detected triggers no alert.
 - A **hollow dot** means an account has a problem (connection lost, sign-in refused). This is reported at most once an hour per account.
 
 The alert never takes the focus: it does not interrupt what you are typing.
@@ -48,7 +50,7 @@ Left-click the icon to show the latest reported messages. Right-click:
 - **Check now**: checks every account immediately.
 - **Voice announcement**: turns the voice on or off in one click.
 - **Pause**: 1 hour, or until 7 am tomorrow. During a pause nothing is shown or heard, but the icon still changes colour.
-- **Settings…**, **Help** and **Quit**.
+- **Settings…**, **Help**, **Check for updates** and **Quit**.
 
 ## 4. Adding an account
 
@@ -60,7 +62,7 @@ In the **Accounts** tab, click **Add account** and choose the provider: server, 
 - **Colour** and **letter** of the dot.
 - **Watching**: *instant (IDLE)* when the server allows it (recommended), otherwise *polling* every N seconds.
 - **Folders**: INBOX by default; you can add more (up to 5, separated by commas).
-- **Open on click**: webmail address or program (for example `outlook.exe`).
+- **Open on click**: webmail address or program (for example `outlook.exe`). Left empty, the mail app set as default in Windows opens (Settings > Apps > Default apps).
 - **Voice announcement**: the name spoken ("Gmail", "work mail"…).
 - **Important / Ignore**: one pattern per line. `@example.com` means a domain, `name@example.com` an address, any other text part of the name or address. Tick **Only report important senders** to see only them.
 
@@ -101,6 +103,7 @@ Most providers now refuse your usual password in software other than their own. 
 - **Yahoo**: Account security > Generate app password. Server `imap.mail.yahoo.com`.
 - **iCloud**: account.apple.com > Sign-In and Security > App-Specific Passwords. Server `imap.mail.me.com`.
 - **Free, SFR, La Poste**: IMAP access must be enabled in the subscriber area; use the mailbox password.
+- **Nordnet**: server `imap.nordnet.fr`, port 993; user name = the part before `@nordnet.fr`, mailbox password.
 
 ## 6. OAuth2 (sign-in through the browser)
 
@@ -150,7 +153,17 @@ Tuta (formerly Tutanota) encrypts messages end to end and offers **neither IMAP 
 - **Log**: connection states and errors, never a sender.
 - **Sender display mode** (Privacy tab): name and address, name only, initials or "New message". Handy in shared rooms or while sharing your screen.
 - **"Delete all secrets" button**: erases every stored password and token.
-- No telemetry, no automatic update: VeilleCourrier only contacts the servers you have entered.
+- No telemetry: VeilleCourrier only contacts the mail servers you have entered and, for updates (can be turned off, see section 14), the project's GitHub site. No data about you is sent to GitHub.
+
+### How your passwords are protected
+
+- **Where they are kept**: one small encrypted file per account, in `%APPDATA%\VeilleCourrier\secrets\`. The settings file (`config.toml`) holds none, and neither does an export.
+- **How they are encrypted**: with **DPAPI**, the vault built into Windows (the same one used by Credential Manager, Edge and Chrome). Windows encrypts each secret with **AES-256**, with a **HMAC-SHA-512** integrity check, using a master key that is itself protected by **your Windows sign-in password**. VeilleCourrier never sees or stores that key.
+- **As a result**: the file cannot be read by another user of the PC, and is useless if copied to another computer or a USB stick.
+- **When they are used**: the password is decrypted in memory just before connecting, sent **only** to the account's server, **inside the encrypted TLS connection**, then wiped from memory. It never appears on screen (the field stays empty once saved), in the log or in error messages.
+- **Even better without a password**: with OAuth2 (Outlook.com, Google), VeilleCourrier never knows your password; it only keeps a token, encrypted the same way, which you can revoke at any time at the provider. With Exchange and the Windows session, nothing is stored at all.
+- **The limits, honestly**: as with any software that remembers a password, a malicious program running **inside your own Windows session** could ask Windows to decrypt it. Hence three tips: use an **app password** (revocable, no access to your main account) or OAuth2 rather than your main password; lock your session when you step away (Windows + L); keep an antivirus up to date.
+- **Erasing**: the **Delete all stored secrets** button (Privacy tab) erases them in one go; uninstalling also offers to erase them. If an administrator resets your Windows password (rather than you changing it yourself), Windows can no longer decrypt them: just enter them again.
 
 ## 10. Quiet times
 
@@ -178,7 +191,15 @@ During quiet times, messages stay in the history and the icon colour still chang
 
 The **General** tab lets you export the settings (without any secret) to a `.toml` file, then import them on another PC. After an import, enter the passwords again or repeat the OAuth2 sign-in: DPAPI secrets cannot be transferred, by design.
 
-## 14. Troubleshooting
+## 14. Updates
+
+In the **General** tab, VeilleCourrier looks for new versions on GitHub at start-up and then every 6 hours. By default a new version is **installed automatically**: it is downloaded, its SHA-256 fingerprint is compared with the one published by GitHub, then it installs and VeilleCourrier restarts by itself within seconds. Your accounts and passwords are kept.
+
+- Untick **Install them automatically** to be asked about each new version.
+- **Check now** (General tab) or **Check for updates** (icon menu) checks right away.
+- Only the project's official Releases are accepted; a file that does not match the published fingerprint is never run.
+
+## 15. Troubleshooting
 
 - **"sign-in refused"**: wrong, revoked or missing app password; IMAP access disabled at the provider. After a refusal, VeilleCourrier waits 15 minutes before trying again (then 30 min, then 1 h) so that your account is not locked. "Check now" forces a new attempt.
 - **"OAuth2 token refused" / "reconnect the account"**: repeat **Sign in with the browser…**.
@@ -189,7 +210,7 @@ The **General** tab lets you export the settings (without any secret) to a `.tom
 - **No alert although messages arrive**: check the pause, the quiet time range, full-screen mode and the "Ignore" / "important only" lists.
 - The **log** (button in the General tab) gives error details.
 
-## 15. Files
+## 16. Files
 
 - Settings: `%APPDATA%\VeilleCourrier\config.toml` (no secret).
 - Encrypted secrets: `%APPDATA%\VeilleCourrier\secrets\`.

@@ -4,6 +4,8 @@
 //! - Seul l'en-tête From est demandé (BODY.PEEK[HEADER.FIELDS (FROM)]).
 //! - Les nouveaux messages sont repérés par leur UID.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -293,6 +295,9 @@ async fn session(
         .map_err(|e| anyhow!("dossier « {dossier} » : {e:#}"))?;
     let validite = boite.uid_validity.unwrap_or(0);
     let mut suivis: Vec<u32> = suivis_m.lock().map(|g| g.clone()).unwrap_or_default();
+    // Heure du dernier signalement de ce dossier : déclenche une heure de relecture rapprochée.
+    let mut dernier_signal: Option<std::time::Instant> =
+        (!suivis.is_empty()).then(std::time::Instant::now);
     let garder = |v: &Vec<u32>| {
         if let Ok(mut g) = suivis_m.lock() {
             *g = v.clone();
@@ -344,6 +349,7 @@ async fn session(
                 });
             }
             if !liste.is_empty() {
+                dernier_signal = Some(std::time::Instant::now());
                 suivis.extend(liste.iter().map(|(u, _)| *u));
                 if suivis.len() > MAX_SUIVIS {
                     suivis.drain(..suivis.len() - MAX_SUIVIS);
@@ -364,7 +370,16 @@ async fn session(
                 .map_err(|_| anyhow!("délai dépassé (IDLE)"))?
                 .context("IDLE")?;
             {
-                let (attente, arret) = h.wait_with_timeout(DUREE_IDLE);
+                // Messages signalés encore non lus : relecture de leur état toutes les
+                // 30 s, car certains serveurs ne signalent pas en IDLE une lecture faite
+                // depuis un autre logiciel.
+                let duree =
+                    if crate::config::relecture_rapprochee(!suivis.is_empty(), dernier_signal) {
+                        Duration::from_secs(crate::config::RELECTURE_LUS_S)
+                    } else {
+                        DUREE_IDLE
+                    };
+                let (attente, arret) = h.wait_with_timeout(duree);
                 tokio::pin!(attente);
                 let r = tokio::select! {
                     r = &mut attente => Some(r),
@@ -388,10 +403,11 @@ async fn session(
                 .map_err(|_| anyhow!("délai dépassé (fin IDLE)"))?
                 .context("fin IDLE")?;
         } else {
-            if !ctx
-                .patienter(Duration::from_secs(c.intervalle() as u64))
-                .await
-            {
+            let mut attente = c.intervalle() as u64;
+            if crate::config::relecture_rapprochee(!suivis.is_empty(), dernier_signal) {
+                attente = attente.min(crate::config::RELECTURE_LUS_S);
+            }
+            if !ctx.patienter(Duration::from_secs(attente)).await {
                 let _ = tokio::time::timeout(Duration::from_secs(5), s.logout()).await;
                 return Ok(());
             }
@@ -401,14 +417,30 @@ async fn session(
 }
 
 /// Tâche de surveillance d'un dossier d'un compte (jusqu'à l'arrêt).
+/// Repère et messages signalés d'un dossier, conservés pour toute la vie du processus :
+/// ils survivent au redémarrage de la surveillance (sortie de veille, réglages enregistrés),
+/// pour que les messages déjà signalés soient toujours retirés une fois lus.
+type MemoireDossier = Arc<(std::sync::Mutex<Option<Repere>>, std::sync::Mutex<Vec<u32>>)>;
+
+static MEMOIRES: std::sync::LazyLock<std::sync::Mutex<HashMap<String, MemoireDossier>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn memoire_dossier(compte_id: &str, dossier: &str) -> MemoireDossier {
+    let cle = format!("{compte_id}\u{1f}{dossier}");
+    match MEMOIRES.lock() {
+        Ok(mut m) => m.entry(cle).or_default().clone(),
+        Err(_) => MemoireDossier::default(),
+    }
+}
+
 pub async fn surveiller(c: Compte, dossier: String, ctx: Contexte) {
     let cle = format!("{}|{}", c.nom, dossier);
-    let memoire = std::sync::Mutex::new(None::<Repere>);
-    let suivis = std::sync::Mutex::new(Vec::<u32>::new());
+    let m = memoire_dossier(&c.id, &dossier);
+    let (memoire, suivis) = (&m.0, &m.1);
     let id = c.id.clone();
     let ctx2 = ctx.clone();
     crate::superviseur::boucle(cle.clone(), id, ctx2, || {
-        session(&c, &dossier, &cle, &ctx, &memoire, &suivis)
+        session(&c, &dossier, &cle, &ctx, memoire, suivis)
     })
     .await;
 }

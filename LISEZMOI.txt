@@ -1,5 +1,15 @@
-VeilleCourrier 1.1.2 - alerte discrète de nouveaux courriers (Windows 10/11)
+VeilleCourrier 1.2.0 - alerte discrète de nouveaux courriers (Windows 10/11)
 ==========================================================================
+
+Nouveautés 1.2.0
+  - Alerte : un bloc par compte (le plus récent en haut), dernier message en tête et jusqu'à
+    5 messages non lus précédents en plus petit, trait horizontal entre les comptes
+  - Message lu (webmail, logiciel de messagerie, téléphone) : retiré de l'alerte, du volet et des
+    dernières alertes ; état relu toutes les 30 s pendant l'heure qui suit une alerte
+  - Clic sur l'alerte sans adresse de webmail : ouverture du logiciel de messagerie par défaut de Windows
+  - Nouveau fournisseur : Nordnet
+  - Mises à jour : recherche sur GitHub, installation automatique vérifiée (SHA-256)
+  - Documentation : protection des mots de passe expliquée (DPAPI, AES-256, usage, limites)
 
 Nouveautés 1.1.2
   - Réglages : ouverture fiabilisée sur les postes où la fenêtre ne s'affichait pas
@@ -32,7 +42,7 @@ Contenu
 
 Compiler en double-cliquant
   1_Compiler_EXE.cmd    -> dist\VeilleCourrier.exe
-  2_Creer_Setup.cmd     -> dist\VeilleCourrier-1.1.2-setup.exe
+  2_Creer_Setup.cmd     -> dist\VeilleCourrier-1.2.0-setup.exe
   3_Tout_Compiler.cmd   -> les deux a la suite
 
 Compiler a la main (invite de commandes)
@@ -43,7 +53,7 @@ Compiler a la main (invite de commandes)
 
 Programme d'installation
   Ouvrir installateur\VeilleCourrier.iss dans Inno Setup, puis Build > Compile (Ctrl+F9).
-  -> installateur\sortie\VeilleCourrier-1.1.2-setup.exe  (installation sans droit administrateur)
+  -> installateur\sortie\VeilleCourrier-1.2.0-setup.exe  (installation sans droit administrateur)
 
 Lancement
   VeilleCourrier.exe                     résident (icône près de l'horloge)

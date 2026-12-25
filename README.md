@@ -16,7 +16,7 @@ VeilleCourrier est un petit utilitaire résident, écrit en Rust. Il surveille u
 - Mots de passe d'application ; OAuth2 Google et Microsoft (obligatoire pour Outlook.com).
 - Exchange sur site par EWS, avec la session Windows (Kerberos/NTLM, aucun mot de passe stocké).
 - Seul l'en-tête « De » est lu. Les boîtes sont ouvertes en lecture seule : aucun message n'est marqué comme lu.
-- Secrets chiffrés par DPAPI. Historique en mémoire seulement. Aucune télémétrie.
+- Secrets chiffrés par DPAPI. Historique en mémoire seulement. Aucune télémétrie (seule connexion hors messagerie : la recherche de mise à jour sur GitHub, désactivable).
 - Trois styles d'alerte : carte dans un coin, fenêtre flottante déplaçable, volet latéral discret à liseré.
 - Zoom de l'alerte (80 à 250 %), thèmes « bleu nuit et or » et « ivoire et bleu nuit ».
 - Annonce vocale facultative (« Vous avez un nouveau courrier sur Gmail »), plages de silence, pause, mode plein écran.
@@ -38,7 +38,7 @@ Prérequis : Visual Studio (outils C++ et SDK Windows), Rust, Inno Setup 6 ou 7.
 
 ```
 1_Compiler_EXE.cmd     -> dist\VeilleCourrier.exe
-2_Creer_Setup.cmd      -> dist\VeilleCourrier-1.1.2-setup.exe
+2_Creer_Setup.cmd      -> dist\VeilleCourrier-1.2.0-setup.exe
 3_Tout_Compiler.cmd    -> les deux
 ```
 
