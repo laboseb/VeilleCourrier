@@ -157,12 +157,14 @@ Tuta (formerly Tutanota) encrypts messages end to end and offers **neither IMAP 
 
 ### How your passwords are protected
 
+The **type of credential** (mail password, app password, OAuth2 sign-in) is **imposed by your provider**, not by VeilleCourrier: section 5 says what each one requires. What VeilleCourrier is responsible for is how it **keeps** and **uses** that credential:
+
 - **Where they are kept**: one small encrypted file per account, in `%APPDATA%\VeilleCourrier\secrets\`. The settings file (`config.toml`) holds none, and neither does an export.
 - **How they are encrypted**: with **DPAPI**, the vault built into Windows (the same one used by Credential Manager, Edge and Chrome). Windows encrypts each secret with **AES-256**, with a **HMAC-SHA-512** integrity check, using a master key that is itself protected by **your Windows sign-in password**. VeilleCourrier never sees or stores that key.
 - **As a result**: the file cannot be read by another user of the PC, and is useless if copied to another computer or a USB stick.
 - **When they are used**: the password is decrypted in memory just before connecting, sent **only** to the account's server, **inside the encrypted TLS connection**, then wiped from memory. It never appears on screen (the field stays empty once saved), in the log or in error messages.
-- **Even better without a password**: with OAuth2 (Outlook.com, Google), VeilleCourrier never knows your password; it only keeps a token, encrypted the same way, which you can revoke at any time at the provider. With Exchange and the Windows session, nothing is stored at all.
-- **The limits, honestly**: as with any software that remembers a password, a malicious program running **inside your own Windows session** could ask Windows to decrypt it. Hence three tips: use an **app password** (revocable, no access to your main account) or OAuth2 rather than your main password; lock your session when you step away (Windows + L); keep an antivirus up to date.
+- **With OAuth2** (required by Outlook.com, among others): VeilleCourrier never knows your password; it only keeps a token, encrypted the same way, which you can revoke at any time at the provider. With Exchange and the Windows session, nothing is stored at all.
+- **The limits, honestly**: as with any software that remembers a password, a malicious program running **inside your own Windows session** could ask Windows to decrypt it. What is up to you: lock your session when you step away (Windows + L) and keep an antivirus up to date. If your provider requires an app password, that is rather an advantage: it gives no access to your main account and can be revoked at the provider without changing your usual password.
 - **Erasing**: the **Delete all stored secrets** button (Privacy tab) erases them in one go; uninstalling also offers to erase them. If an administrator resets your Windows password (rather than you changing it yourself), Windows can no longer decrypt them: just enter them again.
 
 ## 10. Quiet times
