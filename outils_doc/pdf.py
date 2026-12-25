@@ -83,7 +83,7 @@ def couverture(c, d):
     c.setFillColor(colors.HexColor('#A9B4CC')); c.setFont('Crimson-I',13)
     c.drawCentredString(W/2,H*0.318,T('Documentation utilisateur et technique','User and technical documentation'))
     c.setFont('Crimson',11.5); c.setFillColor(OR_P)
-    c.drawCentredString(W/2,28*mm,T('Version 1.2.0  ·  Décembre 2026  ·  Windows 10 et 11','Version 1.2.0  ·  December 2026  ·  Windows 10 and 11'))
+    c.drawCentredString(W/2,28*mm,T('Version 1.2.1  ·  Décembre 2026  ·  Windows 10 et 11','Version 1.2.1  ·  December 2026  ·  Windows 10 and 11'))
     c.setFillColor(OR); c.rect(0,0,W,3,fill=1,stroke=0); c.rect(0,H-3,W,3,fill=1,stroke=0)
     c.restoreState()
 
@@ -94,7 +94,7 @@ def page(c, d):
     c.setFillColor(OR); c.rect(0,H-13*mm-1.2,W,1.2,fill=1,stroke=0)
     c.drawImage('/home/user/veillecourrier/assets/veillecourrier.png', 18*mm, H-10.5*mm, 8*mm, 8*mm, mask='auto')
     c.setFont('Crimson-SB',12); c.setFillColor(OR); c.drawString(29*mm,H-8.3*mm,'VeilleCourrier')
-    c.setFont('Crimson-I',10); c.setFillColor(colors.HexColor('#A9B4CC')); c.drawRightString(W-18*mm,H-8.3*mm,T('Documentation 1.2.0','Documentation 1.2.0'))
+    c.setFont('Crimson-I',10); c.setFillColor(colors.HexColor('#A9B4CC')); c.drawRightString(W-18*mm,H-8.3*mm,T('Documentation 1.2.1','Documentation 1.2.1'))
     c.setStrokeColor(OR_B); c.setLineWidth(0.5); c.line(18*mm,14*mm,W-18*mm,14*mm)
     c.setFont('Crimson',10); c.setFillColor(GRIS); c.drawCentredString(W/2,9*mm,str(d.page))
     c.restoreState()

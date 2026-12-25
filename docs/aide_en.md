@@ -198,7 +198,9 @@ The **General** tab lets you export the settings (without any secret) to a `.tom
 In the **General** tab, VeilleCourrier looks for new versions on GitHub at start-up and then every 6 hours. By default a new version is **installed automatically**: it is downloaded, its SHA-256 fingerprint is compared with the one published by GitHub, then it installs and VeilleCourrier restarts by itself within seconds. Your accounts and passwords are kept.
 
 - Untick **Install them automatically** to be asked about each new version.
-- **Check now** (General tab) or **Check for updates** (icon menu) checks right away.
+- The General tab shows the **installed version**. **Check now** asks GitHub and shows the answer right below: "You have the latest version", or "Version X is available" with an **Install** button (installation happens as soon as you close the settings window).
+- **See all versions on GitHub** opens the releases page in your browser (notes for each version, files to download).
+- In the icon menu, **Check for updates** does the same check; its answer appears in front of other windows.
 - Only the project's official Releases are accepted; a file that does not match the published fingerprint is never run.
 
 ## 15. Troubleshooting

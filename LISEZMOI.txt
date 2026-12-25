@@ -1,5 +1,11 @@
-VeilleCourrier 1.2.0 - alerte discrète de nouveaux courriers (Windows 10/11)
+VeilleCourrier 1.2.1 - alerte discrète de nouveaux courriers (Windows 10/11)
 ==========================================================================
+
+Nouveautés 1.2.1
+  - Réglages > Général : version installée affichée, résultat de « Rechercher maintenant »
+    affiché sur place, bouton « Installer » si une version est disponible
+  - Lien vers la page des versions GitHub réparé (il ne s'ouvrait pas)
+  - Fenêtres de réponse des mises à jour toujours au premier plan
 
 Nouveautés 1.2.0
   - Alerte : un bloc par compte (le plus récent en haut), dernier message en tête et jusqu'à

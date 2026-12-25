@@ -347,6 +347,7 @@ fn ouvrir_messagerie() {
 
 /// Relance l'exécutable avec des arguments (réglages, aide).
 pub fn lancer(args: &[&str]) {
+    autoriser_premier_plan();
     let _ = std::process::Command::new(exe()).args(args).spawn();
 }
 
@@ -383,7 +384,17 @@ pub fn fenetre_resident() -> Option<HWND> {
     }
 }
 
+/// Autorise le processus appelé (résident ou `--maj`) à passer au premier plan :
+/// sans cela, Windows laisse ses petites fenêtres derrière la fenêtre active.
+pub fn autoriser_premier_plan() {
+    // SAFETY : appel sans pointeur ; un échec est sans conséquence.
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
 pub fn poster_resident(msg: u32) -> bool {
+    autoriser_premier_plan();
     match fenetre_resident() {
         // SAFETY : message privé sans pointeur.
         Some(h) => unsafe { PostMessageW(Some(h), msg, WPARAM(0), LPARAM(0)).is_ok() },
@@ -434,7 +445,7 @@ pub fn message(titre: &str, texte: &str, erreur: bool) {
             None,
             &HSTRING::from(texte),
             &HSTRING::from(titre),
-            style | MB_OK | MB_SETFOREGROUND,
+            style | MB_OK | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
 }

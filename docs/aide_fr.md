@@ -198,7 +198,9 @@ L'onglet **Général** permet d'exporter la configuration (sans aucun secret) da
 Dans l'onglet **Général**, VeilleCourrier recherche les nouvelles versions sur GitHub au démarrage puis toutes les 6 heures. Par défaut, une nouvelle version est **installée automatiquement** : elle est téléchargée, son empreinte SHA-256 est comparée à celle publiée par GitHub, puis elle s'installe et VeilleCourrier redémarre seul, en quelques secondes. Vos comptes et mots de passe sont conservés.
 
 - Décochez **Les installer automatiquement** pour qu'une fenêtre vous propose chaque nouvelle version.
-- **Rechercher maintenant** (onglet Général) ou **Rechercher une mise à jour** (menu de l'icône) vérifie tout de suite.
+- L'onglet Général affiche la **version installée**. **Rechercher maintenant** interroge GitHub et affiche la réponse juste en dessous : « Vous avez la dernière version », ou « La version X est disponible » avec un bouton **Installer** (l'installation se fait dès que vous fermez la fenêtre des réglages).
+- **Voir toutes les versions sur GitHub** ouvre la page des versions dans votre navigateur (notes de chaque version, fichiers à télécharger).
+- Dans le menu de l'icône, **Rechercher une mise à jour** fait la même vérification ; sa réponse s'affiche au premier plan.
 - Seules les Releases officielles du projet sont acceptées ; un fichier qui ne correspond pas à l'empreinte publiée n'est jamais lancé.
 
 ## 15. Dépannage

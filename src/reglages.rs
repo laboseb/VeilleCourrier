@@ -207,6 +207,17 @@ impl Edition {
 
 type Resultats = Arc<Mutex<HashMap<String, Result<String, String>>>>;
 
+/// Recherche de mise à jour lancée depuis l'onglet Général.
+#[derive(Clone, Default)]
+enum EtatMaj {
+    #[default]
+    Rien,
+    EnCours,
+    AJour(String),
+    Disponible(String),
+    Erreur(String),
+}
+
 struct Appli {
     cfg: Config,
     origine: Config,
@@ -218,6 +229,7 @@ struct Appli {
     tests_en_cours: Arc<Mutex<Vec<String>>>,
     oauth: Arc<Mutex<Option<Result<(), String>>>>,
     oauth_en_cours: bool,
+    maj: Arc<Mutex<EtatMaj>>,
     resident: bool,
     verif_resident: f64,
     fermeture: bool,
@@ -288,6 +300,7 @@ pub fn lancer(aide: bool, mode: rendu::Mode) {
                 tests_en_cours: Arc::default(),
                 oauth: Arc::default(),
                 oauth_en_cours: false,
+                maj: Arc::default(),
                 resident: systeme::fenetre_resident().is_some(),
                 verif_resident: 0.0,
                 fermeture: false,
@@ -399,6 +412,9 @@ fn demo(a: &mut Appli) {
     }
     if std::env::var("VC_EDITION").is_ok() {
         a.edition = Some(Edition::nouvelle(Some(0), a.cfg.comptes[0].clone()));
+    }
+    if std::env::var("VC_MAJ").is_ok() {
+        a.lancer_recherche_maj();
     }
     if std::env::var("VC_MESSAGE").is_ok() {
         a.message = Some(("Réglages enregistrés et appliqués.".into(), false));
@@ -717,6 +733,7 @@ impl eframe::App for Appli {
             .map(|v| v.is_empty())
             .unwrap_or(true)
             || self.oauth_en_cours
+            || matches!(self.etat_maj(), EtatMaj::EnCours)
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         } else {
@@ -2159,6 +2176,28 @@ impl Appli {
         }
     }
 
+    fn etat_maj(&self) -> EtatMaj {
+        self.maj.lock().map(|e| e.clone()).unwrap_or_default()
+    }
+
+    fn lancer_recherche_maj(&mut self) {
+        if let Ok(mut e) = self.maj.lock() {
+            *e = EtatMaj::EnCours;
+        }
+        let sortie = self.maj.clone();
+        let general = self.cfg.general.clone();
+        std::thread::spawn(move || {
+            let r = match crate::maj::rechercher(&general) {
+                Ok(crate::maj::Recherche::AJour(v)) => EtatMaj::AJour(v),
+                Ok(crate::maj::Recherche::Disponible(p)) => EtatMaj::Disponible(p.version),
+                Err(e) => EtatMaj::Erreur(format!("{e:#}")),
+            };
+            if let Ok(mut e) = sortie.lock() {
+                *e = r;
+            }
+        });
+    }
+
     fn ui_general(&mut self, ui: &mut egui::Ui) {
         let g = &mut self.cfg.general;
         titre(ui, tr("Démarrage", "Start-up"));
@@ -2188,29 +2227,87 @@ impl Appli {
                 ),
             ),
         );
+        ui.add_space(4.0);
+        ui.label(trs(
+            format!("Version installée : {}", env!("CARGO_PKG_VERSION")),
+            format!("Installed version: {}", env!("CARGO_PKG_VERSION")),
+        ));
+        let etat = self.etat_maj();
         ui.horizontal(|ui| {
+            let libre = !matches!(etat, EtatMaj::EnCours);
             if ui
-                .button(tr("Rechercher maintenant", "Check now"))
+                .add_enabled(
+                    libre,
+                    egui::Button::new(tr("Rechercher maintenant", "Check now")),
+                )
                 .clicked()
             {
-                // Le résident s'en charge s'il tourne ; sinon un processus dédié.
-                if !systeme::poster_resident(systeme::WM_APP_MAJ_RECHERCHER) {
-                    systeme::lancer(&["--maj"]);
-                }
-                self.message = Some((
-                    tr(
-                        "Recherche de mise à jour lancée : la réponse s'affiche dans une petite fenêtre.",
-                        "Update check started: the answer appears in a small window.",
-                    )
-                    .into(),
-                    false,
-                ));
+                self.lancer_recherche_maj();
             }
-            ui.hyperlink_to(
-                tr("Page des versions", "Releases page"),
-                crate::maj::PAGE_RELEASES,
-            );
+            if ui
+                .button(tr(
+                    "Voir toutes les versions sur GitHub",
+                    "See all versions on GitHub",
+                ))
+                .on_hover_text(crate::maj::PAGE_RELEASES)
+                .clicked()
+            {
+                systeme::ouvrir(crate::maj::PAGE_RELEASES);
+            }
         });
+        let c = k();
+        match &etat {
+            EtatMaj::Rien => {}
+            EtatMaj::EnCours => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr("Recherche sur GitHub…", "Checking GitHub…"));
+                });
+            }
+            EtatMaj::AJour(v) => {
+                ui.colored_label(
+                    c.vert,
+                    trs(
+                        format!("Vous avez la dernière version ({v})."),
+                        format!("You have the latest version ({v})."),
+                    ),
+                );
+            }
+            EtatMaj::Disponible(v) => {
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        c.or,
+                        trs(
+                            format!("La version {v} est disponible."),
+                            format!("Version {v} is available."),
+                        ),
+                    );
+                    if ui.button(tr("Installer", "Install")).clicked() {
+                        // Le résident télécharge et vérifie ; sinon un processus dédié.
+                        if !systeme::poster_resident(systeme::WM_APP_MAJ_RECHERCHER) {
+                            systeme::lancer(&["--maj"]);
+                        }
+                        self.message = Some((
+                            tr(
+                                "Téléchargement lancé. L'installation se fera dès que vous fermerez cette fenêtre ; VeilleCourrier redémarrera seul.",
+                                "Download started. Installation will happen as soon as you close this window; VeilleCourrier will restart by itself.",
+                            )
+                            .into(),
+                            false,
+                        ));
+                    }
+                });
+            }
+            EtatMaj::Erreur(e) => {
+                ui.colored_label(
+                    c.rouge,
+                    trs(
+                        format!("Recherche impossible : {e}"),
+                        format!("Check failed: {e}"),
+                    ),
+                );
+            }
+        }
         note(
             ui,
             tr(
@@ -2219,6 +2316,7 @@ impl Appli {
             ),
         );
         ui.add_space(8.0);
+        let g = &mut self.cfg.general;
         titre(ui, tr("Réseau", "Network"));
         ui.radio_value(
             &mut g.proxy,

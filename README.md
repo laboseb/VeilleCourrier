@@ -38,7 +38,7 @@ Prérequis : Visual Studio (outils C++ et SDK Windows), Rust, Inno Setup 6 ou 7.
 
 ```
 1_Compiler_EXE.cmd     -> dist\VeilleCourrier.exe
-2_Creer_Setup.cmd      -> dist\VeilleCourrier-1.2.0-setup.exe
+2_Creer_Setup.cmd      -> dist\VeilleCourrier-1.2.1-setup.exe
 3_Tout_Compiler.cmd    -> les deux
 ```
 
